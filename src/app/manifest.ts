@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Circle Relay",
-    short_name: "Relay",
-    description: "Phone relay for a Logos Circle RLN activation.",
+    name: "ForumerMobile",
+    short_name: "Forumer",
+    description: "Read the public Forumer and send a signed comment from a phone.",
     start_url: "/",
     display: "standalone",
     background_color: "#f3efe4",

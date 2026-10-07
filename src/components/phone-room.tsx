@@ -276,8 +276,8 @@ function Room({
         <h1 className="font-heading text-3xl tracking-tight">{session.circleName}</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           Notes on this phone stay on the laptop running the meetup. To comment on a Forumer post, open the{" "}
-          <Link href="/forum" className="underline underline-offset-2">
-            comment page
+          <Link href="/" className="underline underline-offset-2">
+            ForumerMobile
           </Link>
           . That path signs here and sends the reply.
         </p>

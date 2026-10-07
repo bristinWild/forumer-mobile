@@ -16,7 +16,7 @@ async function Board({ params }: { params: Promise<{ code: string }> }) {
     <>
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 pt-4 lg:px-8">
         <Link href="/" className="text-sm font-medium">
-          Circle Relay
+          ForumerMobile
         </Link>
         <Link href={`/c/${code.toUpperCase()}`} className="text-sm text-muted-foreground">
           Phone page

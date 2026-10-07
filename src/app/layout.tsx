@@ -18,13 +18,13 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Circle Relay",
+  title: "ForumerMobile",
   description:
-    "A phone relay for a Logos Circle RLN activation. Fifty phones join the room. Memberships stay on a computer.",
-  applicationName: "Circle Relay",
+    "Read the public Forumer and send a signed comment from a phone. The laptop delivers the bytes to logos.dev.",
+  applicationName: "ForumerMobile",
   appleWebApp: {
     capable: true,
-    title: "Circle Relay",
+    title: "ForumerMobile",
     statusBarStyle: "default",
   },
   icons: { icon: "/icon.svg" },

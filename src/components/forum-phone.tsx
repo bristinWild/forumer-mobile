@@ -194,18 +194,19 @@ export function ForumPhone() {
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col">
       <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-5 py-4 backdrop-blur">
         <p className="text-sm text-muted-foreground">
-          <Link href="/" className="underline underline-offset-2">
-            Circle Relay
+          ForumerMobile
+          {" · "}
+          <Link href="/circle" className="underline underline-offset-2">
+            Circle night
           </Link>
-          {" · "}public Forumer
         </p>
         <h1 className="font-heading text-3xl tracking-tight">
-          {topic ? "Comment" : "Forumer"}
+          {topic ? "Comment" : "Public forum"}
         </h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {topic
-            ? "This phone signs the reply. The computer running Circle Relay only delivers the signed bytes to logos.dev."
-            : "Topics from about the last day on the public forum. A comment is signed in this browser. Meetup notes in a room stay on the laptop."}
+            ? "This phone signs the reply. The computer running ForumerMobile only delivers the signed bytes to logos.dev."
+            : "Topics from about the last day on logos.dev. This browser holds the persona and signs the comment."}
         </p>
       </header>
 
