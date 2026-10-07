@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { FormEvent, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -193,13 +192,7 @@ export function ForumPhone() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col">
       <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-5 py-4 backdrop-blur">
-        <p className="text-sm text-muted-foreground">
-          ForumerMobile
-          {" · "}
-          <Link href="/circle" className="underline underline-offset-2">
-            Circle night
-          </Link>
-        </p>
+        <p className="text-sm text-muted-foreground">ForumerMobile</p>
         <h1 className="font-heading text-3xl tracking-tight">
           {topic ? "Comment" : "Public forum"}
         </h1>

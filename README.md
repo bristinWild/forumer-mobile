@@ -25,15 +25,3 @@ Open http://127.0.0.1:43123. The server listens on every interface, so a phone o
 npm test
 npm run lint
 ```
-
-## Circle night
-
-`/circle` is the in-room tool for a Logos Circle RLN activation. Meetup notes stay in `data/sessions.json` on the laptop. They are not Forumer posts. RLN memberships are still registered in Basecamp, because the credential never leaves the computer that created it.
-
-The RLN Membership registry is:
-
-```
-https://github.com/logos-co/logos-rln-modules/releases/download/index/logos-repo.json
-```
-
-Plan on about five publisher memberships on one or two borrowed laptops. The testnet faucet covers registration. Packages are macOS (Apple silicon) and Linux.
