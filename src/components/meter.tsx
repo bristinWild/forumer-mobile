@@ -20,7 +20,10 @@ export function Meter({
         <p className="text-right text-sm font-medium">{label}</p>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-secondary" role="meter" aria-valuenow={value} aria-valuemin={0} aria-valuemax={target} aria-label={label}>
-        <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+        <div
+          className="h-full rounded-full bg-primary transition-[width]"
+          style={{ width: value > 0 ? `max(${pct}%, 0.4rem)` : "0%" }}
+        />
       </div>
       <p className="text-sm text-muted-foreground">{hint}</p>
     </div>

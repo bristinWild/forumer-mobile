@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { JoinQr } from "@/components/join-qr";
 import { Meter } from "@/components/meter";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -120,9 +120,12 @@ export function StewardBoard({ code }: { code: string }) {
         <div className="flex flex-wrap gap-2">
           <CopyButton value={FORUMER_CATALOG} label="Copy Forumer catalog" className="h-11" />
           <CopyButton value={RLN_REGISTRY} label="Copy RLN registry" className="h-11" />
-          <Button variant="outline" className="h-11" render={<a href={`/api/sessions/${session.code}/export`} />}>
+          <a
+            href={`/api/sessions/${session.code}/export`}
+            className={buttonVariants({ variant: "outline", className: "h-11" })}
+          >
             Download roster
-          </Button>
+          </a>
         </div>
       </section>
 

@@ -94,11 +94,18 @@ export function domainSlug(circleName: string): string {
 
 export function forumerLink(circleName: string): { domain: string; link: string } {
   const domain = domainSlug(circleName);
-  const payload = Buffer.from(JSON.stringify({ domain })).toString("base64url");
+  const payload = toBase64Url(JSON.stringify({ domain }));
   return {
     domain,
     link: `basecamp://intent/forumer.open?p=${payload}`,
   };
+}
+
+function toBase64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
 export type QueuePerson = {
