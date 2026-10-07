@@ -146,7 +146,7 @@ export function StewardBoard({ code }: { code: string }) {
                 <DialogHeader>
                   <DialogTitle>What to say</DialogTitle>
                   <DialogDescription>
-                    Phones join the room relay with the QR. If you will post on Logos, line up for a laptop. Your RLN password stays on that computer — do not put it in the phone. Everyone else is already in. Talk in the room thread while the wizard syncs. Forumer and the membership app install from catalogs, once per computer, not on a phone.
+                    Phones join this meetup with the QR. Notes they write stay on this laptop. If you will post on Forumer, line up for a computer running Basecamp. Your RLN password stays on that computer. Forumer and the membership app install from catalogs, once per computer.
                   </DialogDescription>
                 </DialogHeader>
               </DialogContent>
@@ -192,9 +192,12 @@ export function StewardBoard({ code }: { code: string }) {
         </div>
 
         <div className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
-          <h2 className="font-heading text-2xl">Room thread</h2>
+          <h2 className="font-heading text-2xl">Meetup notes</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Saved on this laptop only. Nothing here is a Forumer post.
+          </p>
           {session.posts.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">No notes yet. Phones post from the Room tab.</p>
+            <p className="mt-3 text-sm text-muted-foreground">No notes yet. Phones write them from the Room tab.</p>
           ) : (
             <ul className="mt-3 max-h-80 space-y-3 overflow-auto">
               {session.posts.map((post) => (

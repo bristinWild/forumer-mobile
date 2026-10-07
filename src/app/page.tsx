@@ -12,7 +12,7 @@ export default function Home() {
           Fifty phones in the room. A few laptops on the relay.
         </h1>
         <p className="mt-5 text-lg leading-8 text-muted-foreground">
-          RLN membership and Forumer run in Logos Basecamp on a computer. This page is the phone relay for the circle: people join with a QR code, talk while they wait, and publishers take turns at a laptop that actually registers the membership.
+          RLN membership and Forumer run in Logos Basecamp on a computer. Phones can join this meetup, write notes the room can see, and line up for that computer. Those notes never become Forumer posts.
         </p>
       </header>
 

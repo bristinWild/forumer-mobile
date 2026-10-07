@@ -2,7 +2,7 @@
 
 A phone relay for a Logos Circle RLN activation night.
 
-Fifty people join from their phones. A borrowed laptop runs this page and, separately, Logos Basecamp. Phones get a room thread and a checklist. RLN memberships are registered on the computer, because the credential never leaves the device that created it.
+Fifty people join from their phones. A borrowed laptop runs this page and, separately, Logos Basecamp. Phones get a meetup thread and a checklist. Those notes stay on the laptop. They are not Forumer posts. RLN memberships are registered on the computer, because the credential never leaves the device that created it.
 
 Forumer itself stays a Basecamp app. Add its catalog in Basecamp, not on a phone:
 

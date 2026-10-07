@@ -274,7 +274,7 @@ function Room({
         <p className="text-sm text-muted-foreground">{session.code} · {identity.role}</p>
         <h1 className="font-heading text-3xl tracking-tight">{session.circleName}</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          This phone is on the room relay. Logos Relay and the RLN credential stay on the computer.
+          Notes on this phone stay on the laptop running the meetup. Posting on Forumer happens in Basecamp, on a computer.
         </p>
       </header>
       <div className="space-y-4 px-5 py-4">
@@ -445,7 +445,10 @@ function Thread({
 
   return (
     <div className="space-y-4">
-      <h2 className="font-heading text-2xl">Room thread</h2>
+      <h2 className="font-heading text-2xl">Meetup notes</h2>
+      <p className="text-sm leading-6 text-muted-foreground">
+        People in this room can read these. Forumer never sees them.
+      </p>
       {session.posts.length === 0 ? (
         <p className="text-sm leading-6 text-muted-foreground">
           Quiet so far. Say which laptop you are walking to, or that you are staying on the phone.
