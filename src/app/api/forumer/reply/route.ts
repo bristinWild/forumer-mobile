@@ -2,8 +2,6 @@ import { readJson } from "@/lib/api";
 import { ForumerError } from "@/lib/forumer/codec";
 import { publishReply } from "@/lib/forumer/network";
 
-export const runtime = "nodejs";
-
 const ipHits = new Map<string, number[]>();
 
 function allow(bucket: Map<string, number[]>, key: string, limit: number, windowMs: number): boolean {

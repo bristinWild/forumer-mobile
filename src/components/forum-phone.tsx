@@ -30,6 +30,51 @@ import {
 const PERSONA_KEY = "forumer-persona-v1";
 const personaListeners = new Set<() => void>();
 
+type FeedSnap = { feed: FeedResponse | null; error: string | null; loading: boolean };
+const emptyFeed: FeedSnap = { feed: null, error: null, loading: true };
+let feedSnap: FeedSnap = emptyFeed;
+let feedRequest = 0;
+let feedStarted = false;
+const feedListeners = new Set<() => void>();
+
+function publishFeed(next: FeedSnap) {
+  feedSnap = next;
+  feedListeners.forEach((listener) => listener());
+}
+
+function refreshFeed() {
+  const id = ++feedRequest;
+  publishFeed({ ...feedSnap, loading: true, error: null });
+  getJson<FeedResponse>("/api/forumer/feed").then(
+    (feed) => {
+      if (id === feedRequest) publishFeed({ feed, error: null, loading: false });
+    },
+    (err: unknown) => {
+      if (id !== feedRequest) return;
+      publishFeed({
+        feed: feedSnap.feed,
+        error: err instanceof ApiError ? err.message : "Could not load the forum.",
+        loading: false,
+      });
+    },
+  );
+}
+
+function useFeed(): FeedSnap {
+  return useSyncExternalStore(
+    (listener) => {
+      feedListeners.add(listener);
+      if (!feedStarted) {
+        feedStarted = true;
+        queueMicrotask(refreshFeed);
+      }
+      return () => feedListeners.delete(listener);
+    },
+    () => feedSnap,
+    () => emptyFeed,
+  );
+}
+
 function emitPersona() {
   personaListeners.forEach((listener) => listener());
 }
@@ -56,6 +101,10 @@ function createPersona() {
   writePersona(seed);
 }
 
+function nowMs() {
+  return Date.now();
+}
+
 function formatWhen(ms: number) {
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -65,33 +114,31 @@ function formatWhen(ms: number) {
   }).format(ms);
 }
 
-export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
-  const [feed, setFeed] = useState(initialFeed);
+export function ForumPhone() {
+  const live = useFeed();
+  const [extra, setExtra] = useState<FeedReply[]>([]);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [parentId, setParentId] = useState<string | null>(null);
   const [body, setBody] = useState("");
   const [pasted, setPasted] = useState("");
-  const [pending, setPending] = useState<"sign" | "send" | "refresh" | null>(null);
+  const [pending, setPending] = useState<"sign" | "send" | null>(null);
   const [tried, setTried] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sentId, setSentId] = useState<string | null>(null);
   const personaHex = usePersonaHex();
+  const shown = live.feed
+    ? {
+        ...live.feed,
+        replies: [
+          ...live.feed.replies,
+          ...extra.filter((item) => !live.feed?.replies.some((reply) => reply.id === item.id)),
+        ],
+      }
+    : null;
 
-  const topic = topicId ? topicFrom(feed, topicId) : null;
+  const topic = topicId && shown ? topicFrom(shown, topicId) : null;
   const persona = personaHex && /^[0-9a-f]{64}$/.test(personaHex) ? personaHex : null;
   const personaLabel = persona ? fingerprint(publicKeyFromSeed(fromHex(persona))) : null;
-
-  async function refresh() {
-    setPending("refresh");
-    setError(null);
-    try {
-      setFeed(await getJson<FeedResponse>("/api/forumer/feed"));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not refresh the forum.");
-    } finally {
-      setPending(null);
-    }
-  }
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -108,7 +155,7 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
         body: text,
         root,
         parent,
-        timestampMs: Date.now(),
+        timestampMs: nowMs(),
         seed: fromHex(persona),
         yieldEvery: 2000,
         onTried: setTried,
@@ -117,14 +164,10 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
       const result = await postJson<{ id: string; author: string }>("/api/forumer/reply", {
         wire: bytesToBase64(signed.wire),
       });
-      setFeed((current) => addOptimistic(current, {
-        id: result.id,
-        root,
-        parent,
-        body: text,
-        author: result.author,
-        timestampMs: Date.now(),
-      }));
+      setExtra((current) => [
+        ...current,
+        { id: result.id, root, parent, body: text, author: result.author, timestampMs: nowMs() },
+      ]);
       setBody("");
       setParentId(null);
       setSentId(result.id);
@@ -173,6 +216,11 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
           onReplace={createPersona}
         />
 
+        {live.error && !error ? (
+          <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+            {live.error}
+          </p>
+        ) : null}
         {error ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
             {error}
@@ -184,10 +232,10 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
           </p>
         ) : null}
 
-        {topic ? (
+        {shown && topic ? (
           <Thread
             topic={topic}
-            replies={feed.replies.filter((reply) => reply.root === topic.id)}
+            replies={shown.replies.filter((reply) => reply.root === topic.id)}
             parentId={parentId}
             onBack={() => {
               setTopicId(null);
@@ -199,10 +247,10 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
               setSentId(null);
             }}
           />
-        ) : (
+        ) : shown ? (
           <TopicList
-            feed={feed}
-            refreshing={pending === "refresh"}
+            feed={shown}
+            refreshing={live.loading}
             pasted={pasted}
             onPasted={setPasted}
             onOpenPasted={openPasted}
@@ -212,8 +260,14 @@ export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
               setSentId(null);
               setError(null);
             }}
-            onRefresh={() => void refresh()}
+            onRefresh={refreshFeed}
           />
+        ) : (
+          <p className="text-sm leading-6 text-muted-foreground">
+            {live.loading
+              ? "Asking the logos.dev store nodes for the public forum…"
+              : "The forum did not load."}
+          </p>
         )}
       </div>
 
@@ -480,7 +534,3 @@ function topicFrom(feed: FeedResponse, id: string): (FeedTopic & { missing?: boo
   );
 }
 
-function addOptimistic(feed: FeedResponse, reply: FeedReply): FeedResponse {
-  if (feed.replies.some((item) => item.id === reply.id)) return feed;
-  return { ...feed, status: "ok", replies: [...feed.replies, reply] };
-}

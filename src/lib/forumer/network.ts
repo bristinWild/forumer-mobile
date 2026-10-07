@@ -1,3 +1,4 @@
+import { tcp } from "@libp2p/tcp";
 import {
   Protocols,
   createDecoder,
@@ -77,6 +78,8 @@ async function boot(): Promise<LightNode> {
     bootstrapPeers: STORE_PEERS,
     networkConfig: { clusterId: CLUSTER_ID, numShardsInCluster: 8 },
     discovery: { dns: false, peerExchange: false, peerCache: false },
+    // js-waku's default node only speaks WebSocket. logos.dev store nodes are TCP.
+    libp2p: { transports: [tcp()] },
   });
   if (!node.isStarted()) await node.start();
   await Promise.all(
@@ -176,7 +179,9 @@ export async function getFeed(force = false): Promise<FeedResponse> {
     const message =
       error instanceof ForumerError
         ? error.message
-        : "Could not reach a logos.dev store node from this computer.";
+        : error instanceof Error && error.message
+          ? `Could not reach a logos.dev store node from this computer. ${error.message}`
+          : "Could not reach a logos.dev store node from this computer.";
     const feed = toFeed([], nowMs, message);
     cache = { at: nowMs, feed, posts: [] };
     return feed;

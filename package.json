@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
+    "@libp2p/tcp": "^10.1.19",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
     "@waku/sdk": "^0.0.36",
