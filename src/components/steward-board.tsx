@@ -146,7 +146,7 @@ export function StewardBoard({ code }: { code: string }) {
                 <DialogHeader>
                   <DialogTitle>What to say</DialogTitle>
                   <DialogDescription>
-                    Phones join this meetup with the QR. Notes they write stay on this laptop. If you will post on Forumer, line up for a computer running Basecamp. Your RLN password stays on that computer. Forumer and the membership app install from catalogs, once per computer.
+                    Phones join this meetup with the QR. Notes they write stay on this laptop. Comments on Forumer posts use the comment page: the phone signs, and this laptop delivers the reply. An RLN password still stays on the computer that registered it. The Forumer app and the membership app install from catalogs, once per computer.
                   </DialogDescription>
                 </DialogHeader>
               </DialogContent>

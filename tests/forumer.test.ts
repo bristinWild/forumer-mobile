@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { createHash, createPrivateKey, sign } from "node:crypto";
+import test from "node:test";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { blake2b } from "@noble/hashes/blake2.js";
+import {
+  PUBSUB_TOPIC,
+  authorDisplay,
+  bytesToBase64,
+  canonicalJson,
+  fingerprint,
+  fromHex,
+  normalizeDomains,
+  parseWire,
+  placementProblem,
+  publicKeyFromSeed,
+  signPersonaReply,
+  toBase64Url,
+  verifyPost,
+  workBits,
+  type ForumerPost,
+} from "../src/lib/forumer/codec.ts";
+
+const RFC_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+const RFC_PUBLIC = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+const RFC_SIG =
+  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+
+test("hashes and signs the way Forumer's libsodium wrappers do", () => {
+  const empty = blake2b(new Uint8Array(), { dkLen: 32 });
+  assert.equal(
+    Buffer.from(empty).toString("hex"),
+    "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8",
+  );
+  assert.equal(Buffer.from(publicKeyFromSeed(RFC_SEED)).toString("hex"), RFC_PUBLIC);
+  const signature = ed25519.sign(new Uint8Array(), RFC_SEED);
+  assert.equal(Buffer.from(signature).toString("hex"), RFC_SIG);
+
+  const seed = fromHex("11".repeat(32));
+  const message = Buffer.from("canonical-bytes");
+  const noble = Buffer.from(ed25519.sign(message, seed));
+  const key = createPrivateKey({
+    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed)]),
+    format: "der",
+    type: "pkcs8",
+  });
+  assert.equal(sign(null, message, key).equals(noble), true);
+});
+
+test("puts a persona reply on the Forumer content topic's shard", () => {
+  const digest = createHash("sha256").update("forumer3").digest();
+  assert.equal(digest.readBigUInt64BE(24) % 8n, 4n);
+  assert.equal(PUBSUB_TOPIC, "/waku/2/rs/3/4");
+});
+
+test("canonical JSON matches nlohmann key order and escaping", async () => {
+  const seed = fromHex("22".repeat(32));
+  const publicKey = publicKeyFromSeed(seed);
+  const root = "ab".repeat(16);
+  const signed = await signPersonaReply({
+    body: 'say "hi" café',
+    root,
+    parent: root,
+    timestampMs: 1_700_000_000_000,
+    seed,
+    powBits: 0,
+    nonceStart: fromHex("0102030405060708"),
+  });
+  const expected =
+    `{"alias":"","body":"say \\"hi\\" café","disc":"persona","domains":[],"forum":"public","fp":true,"kind":"reply","media":[],"parent":"${root}","pk":"${toBase64Url(publicKey)}","pow":0,"root":"${root}","title":"","ts":1700000000000,"v":1}`;
+  assert.equal(canonicalJson(signed.post), expected);
+  assert.equal(Buffer.from(publicKey).toString("base64url"), toBase64Url(publicKey));
+  assert.match(fingerprint(publicKey), /^fr:[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  assert.equal(authorDisplay(signed.post), fingerprint(publicKey));
+});
+
+test("a signed comment verifies, and a changed body does not", async () => {
+  const seed = fromHex("33".repeat(32));
+  const root = "cd".repeat(16);
+  const signed = await signPersonaReply({
+    body: "See you at the circle.",
+    root,
+    parent: root,
+    timestampMs: 1_700_000_000_000,
+    seed,
+    powBits: 8,
+  });
+  assert.equal(signed.id.length, 32);
+  assert.ok(workBits(signed.post) >= 8);
+  verifyPost(signed.post, 8);
+  const wire = JSON.parse(new TextDecoder().decode(signed.wire)) as { env: string; t: string; v: number };
+  assert.deepEqual(Object.keys(wire), ["env", "t", "v"]);
+  assert.equal(wire.t, "post");
+  assert.equal(wire.v, 1);
+  const roundTrip = parseWire(signed.wire);
+  verifyPost(roundTrip, 8);
+  assert.equal(bytesToBase64(signed.wire).length > 0, true);
+
+  const tampered: ForumerPost = { ...signed.post, body: "See you at the circle!" };
+  assert.throws(() => verifyPost(tampered, 8), /proof-of-work/i);
+  const badSig = new Uint8Array(signed.post.signature);
+  badSig[0] = (badSig[0] ?? 0) ^ 0xff;
+  assert.throws(() => verifyPost({ ...signed.post, signature: badSig }, 8), /signature/i);
+  assert.throws(() => verifyPost(signed.post, 16), /proof-of-work/i);
+});
+
+test("rejects a reply nested deeper than Forumer allows", () => {
+  const topic = postStub("aa".repeat(16), "post", "", "");
+  const level1 = postStub("bb".repeat(16), "reply", topic.id, topic.id);
+  const level2 = postStub("cc".repeat(16), "reply", topic.id, level1.id);
+  const underTopic = postStub("dd".repeat(16), "reply", topic.id, topic.id);
+  const tooDeep = postStub("ee".repeat(16), "reply", topic.id, level2.id);
+  assert.equal(placementProblem(underTopic, topic), null);
+  assert.equal(placementProblem(level2, level1), null);
+  assert.match(placementProblem(tooDeep, level2) ?? "", /two levels/);
+  assert.equal(normalizeDomains(["Privacy", " privacy ", "Campus Life"]).join(","), "privacy,campus-life");
+});
+
+function postStub(id: string, kind: "post" | "reply", root: string, parent: string): ForumerPost {
+  return {
+    version: 1,
+    kind,
+    forum: "public",
+    root,
+    parent,
+    title: kind === "post" ? "Hello" : "",
+    body: "body",
+    domains: kind === "post" ? ["general"] : [],
+    media: [],
+    timestampMs: 1,
+    publicKey: new Uint8Array(32),
+    disclosure: "persona",
+    alias: "",
+    showFingerprint: true,
+    powBits: 16,
+    nonce: new Uint8Array(8),
+    signature: new Uint8Array(64),
+    id,
+  };
+}

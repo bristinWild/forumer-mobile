@@ -1,0 +1,486 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ApiError, getJson, postJson } from "@/lib/client";
+import {
+  fingerprint,
+  fromHex,
+  publicKeyFromSeed,
+  signPersonaReply,
+  toHex,
+  bytesToBase64,
+  type FeedReply,
+  type FeedResponse,
+  type FeedTopic,
+} from "@/lib/forumer/codec";
+
+const PERSONA_KEY = "forumer-persona-v1";
+const personaListeners = new Set<() => void>();
+
+function emitPersona() {
+  personaListeners.forEach((listener) => listener());
+}
+
+function usePersonaHex(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      personaListeners.add(listener);
+      return () => personaListeners.delete(listener);
+    },
+    () => localStorage.getItem(PERSONA_KEY),
+    () => null,
+  );
+}
+
+function writePersona(seed: Uint8Array) {
+  localStorage.setItem(PERSONA_KEY, toHex(seed));
+  emitPersona();
+}
+
+function createPersona() {
+  const seed = new Uint8Array(32);
+  crypto.getRandomValues(seed);
+  writePersona(seed);
+}
+
+function formatWhen(ms: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(ms);
+}
+
+export function ForumPhone({ initialFeed }: { initialFeed: FeedResponse }) {
+  const [feed, setFeed] = useState(initialFeed);
+  const [topicId, setTopicId] = useState<string | null>(null);
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [body, setBody] = useState("");
+  const [pasted, setPasted] = useState("");
+  const [pending, setPending] = useState<"sign" | "send" | "refresh" | null>(null);
+  const [tried, setTried] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [sentId, setSentId] = useState<string | null>(null);
+  const personaHex = usePersonaHex();
+
+  const topic = topicId ? topicFrom(feed, topicId) : null;
+  const persona = personaHex && /^[0-9a-f]{64}$/.test(personaHex) ? personaHex : null;
+  const personaLabel = persona ? fingerprint(publicKeyFromSeed(fromHex(persona))) : null;
+
+  async function refresh() {
+    setPending("refresh");
+    setError(null);
+    try {
+      setFeed(await getJson<FeedResponse>("/api/forumer/feed"));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not refresh the forum.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!topic || !persona) return;
+    const text = body.trim();
+    const root = topic.id;
+    const parent = parentId ?? topic.id;
+    setError(null);
+    setSentId(null);
+    setPending("sign");
+    setTried(0);
+    try {
+      const signed = await signPersonaReply({
+        body: text,
+        root,
+        parent,
+        timestampMs: Date.now(),
+        seed: fromHex(persona),
+        yieldEvery: 2000,
+        onTried: setTried,
+      });
+      setPending("send");
+      const result = await postJson<{ id: string; author: string }>("/api/forumer/reply", {
+        wire: bytesToBase64(signed.wire),
+      });
+      setFeed((current) => addOptimistic(current, {
+        id: result.id,
+        root,
+        parent,
+        body: text,
+        author: result.author,
+        timestampMs: Date.now(),
+      }));
+      setBody("");
+      setParentId(null);
+      setSentId(result.id);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "The comment did not send.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function openPasted(event: FormEvent) {
+    event.preventDefault();
+    const id = pasted.trim().toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(id)) {
+      setError("A topic id is 32 hex characters, the same id Forumer shows.");
+      return;
+    }
+    setError(null);
+    setParentId(null);
+    setTopicId(id);
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col">
+      <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-5 py-4 backdrop-blur">
+        <p className="text-sm text-muted-foreground">
+          <Link href="/" className="underline underline-offset-2">
+            Circle Relay
+          </Link>
+          {" · "}public Forumer
+        </p>
+        <h1 className="font-heading text-3xl tracking-tight">
+          {topic ? "Comment" : "Forumer"}
+        </h1>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          {topic
+            ? "This phone signs the reply. The computer running Circle Relay only delivers the signed bytes to logos.dev."
+            : "Topics from about the last day on the public forum. A comment is signed in this browser. Meetup notes in a room stay on the laptop."}
+        </p>
+      </header>
+
+      <div className="flex flex-1 flex-col gap-4 px-5 py-4 pb-28">
+        <PersonaBar
+          label={personaLabel}
+          onCreate={createPersona}
+          onReplace={createPersona}
+        />
+
+        {error ? (
+          <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {sentId ? (
+          <p className="rounded-2xl bg-accent px-4 py-3 text-sm text-accent-foreground">
+            Sent as <span className="font-mono">{sentId}</span>. Forumer peers and the store pick up the same bytes.
+          </p>
+        ) : null}
+
+        {topic ? (
+          <Thread
+            topic={topic}
+            replies={feed.replies.filter((reply) => reply.root === topic.id)}
+            parentId={parentId}
+            onBack={() => {
+              setTopicId(null);
+              setParentId(null);
+              setSentId(null);
+            }}
+            onAnswer={(id) => {
+              setParentId(id);
+              setSentId(null);
+            }}
+          />
+        ) : (
+          <TopicList
+            feed={feed}
+            refreshing={pending === "refresh"}
+            pasted={pasted}
+            onPasted={setPasted}
+            onOpenPasted={openPasted}
+            onOpen={(id) => {
+              setTopicId(id);
+              setParentId(null);
+              setSentId(null);
+              setError(null);
+            }}
+            onRefresh={() => void refresh()}
+          />
+        )}
+      </div>
+
+      {topic ? (
+        <form
+          onSubmit={(event) => void send(event)}
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-5 pt-3 backdrop-blur"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col gap-2">
+            <Label htmlFor="comment">
+              {parentId && parentId !== topic.id ? "Reply to that comment" : "Comment on this topic"}
+            </Label>
+            <textarea
+              id="comment"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              maxLength={2000}
+              rows={3}
+              placeholder="A reply the public forum can verify."
+              className="w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+            <Button type="submit" className="h-12 w-full text-base" disabled={!persona || pending !== null || body.trim().length === 0}>
+              {pending === "sign"
+                ? `Stamping on this phone… ${tried.toLocaleString()} hashes`
+                : pending === "send"
+                  ? "Sending the signed comment…"
+                  : persona
+                    ? "Send comment"
+                    : "Create a signing key first"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+function PersonaBar({
+  label,
+  onCreate,
+  onReplace,
+}: {
+  label: string | null;
+  onCreate: () => void;
+  onReplace: () => void;
+}) {
+  if (!label) {
+    return (
+      <div className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
+        <p className="text-sm leading-6 text-muted-foreground">
+          This browser has no Forumer persona yet. The key is created here and stays in local storage. It is not the persona inside Basecamp.
+        </p>
+        <Button type="button" className="mt-3 h-11" onClick={onCreate}>
+          Create a signing key
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+      <div>
+        <p className="text-xs text-muted-foreground">Signing as</p>
+        <p className="font-mono text-sm">{label}</p>
+      </div>
+      <Dialog>
+        <DialogTrigger render={<Button variant="outline" className="h-11 shrink-0" />}>
+          New key
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace the key on this phone</DialogTitle>
+            <DialogDescription>
+              Comments already sent stay under {label}. The next comment uses a new key. Clearing this site’s data deletes the key, and there is no recovery phrase.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogClose render={<Button type="button" className="h-11" onClick={onReplace} />}>
+            Create a new key
+          </DialogClose>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function TopicList({
+  feed,
+  refreshing,
+  pasted,
+  onPasted,
+  onOpenPasted,
+  onOpen,
+  onRefresh,
+}: {
+  feed: FeedResponse;
+  refreshing: boolean;
+  pasted: string;
+  onPasted: (value: string) => void;
+  onOpenPasted: (event: FormEvent) => void;
+  onOpen: (id: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {feed.status === "unreachable"
+            ? "The store query did not finish."
+            : feed.topics.length === 0
+              ? "No topics in this window."
+              : `${feed.topics.length} topics`}
+        </p>
+        <Button type="button" variant="outline" className="h-11" onClick={onRefresh} disabled={refreshing}>
+          {refreshing ? "Asking logos.dev…" : "Refresh"}
+        </Button>
+      </div>
+      {feed.status === "unreachable" ? (
+        <p className="text-sm leading-6 text-muted-foreground">{feed.error}</p>
+      ) : null}
+      {feed.status === "empty" ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          The logos.dev store had no public Forumer posts in the last day. You can still comment on a topic id copied from Basecamp.
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-3">
+        {feed.topics.map((topic) => {
+          const replies = feed.replies.filter((reply) => reply.root === topic.id).length;
+          return (
+            <li key={topic.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(topic.id)}
+                className="w-full rounded-2xl bg-card px-4 py-4 text-left ring-1 ring-foreground/10"
+              >
+                <span className="block font-heading text-xl leading-tight">{topic.title}</span>
+                <span className="mt-2 block text-sm leading-6 text-muted-foreground">
+                  {topic.author} · {formatWhen(topic.timestampMs)}
+                  {replies > 0 ? ` · ${replies} ${replies === 1 ? "comment" : "comments"}` : ""}
+                </span>
+                {topic.domains.length > 0 ? (
+                  <span className="mt-2 flex flex-wrap gap-1">
+                    {topic.domains.map((domain) => (
+                      <span key={domain} className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+                        {domain}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <form onSubmit={onOpenPasted} className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
+        <Label htmlFor="topic-id">Older topic</Label>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Store nodes often keep about a day. Paste the 32-character topic id to comment on something older.
+        </p>
+        <Input
+          id="topic-id"
+          value={pasted}
+          onChange={(event) => onPasted(event.target.value)}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="32 hex characters"
+          className="mt-3 h-11 font-mono"
+        />
+        <Button type="submit" variant="secondary" className="mt-3 h-11">
+          Open that topic
+        </Button>
+      </form>
+    </>
+  );
+}
+
+function Thread({
+  topic,
+  replies,
+  parentId,
+  onBack,
+  onAnswer,
+}: {
+  topic: FeedTopic & { missing?: boolean };
+  replies: FeedReply[];
+  parentId: string | null;
+  onBack: () => void;
+  onAnswer: (id: string | null) => void;
+}) {
+  const tops = replies.filter((reply) => reply.parent === topic.id).sort((a, b) => a.timestampMs - b.timestampMs);
+  return (
+    <div className="flex flex-col gap-4">
+      <Button type="button" variant="outline" className="h-11 w-fit" onClick={onBack}>
+        All topics
+      </Button>
+      <article className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
+        <h2 className="font-heading text-2xl leading-tight">{topic.title}</h2>
+        {topic.missing ? (
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            This id is not in the last day of store history. A comment still addresses it. Forumer shows the comment under the topic once both are on the network.
+          </p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {topic.author} · {formatWhen(topic.timestampMs)}
+            </p>
+            {topic.body ? <p className="mt-3 whitespace-pre-wrap text-base leading-7">{topic.body}</p> : null}
+          </>
+        )}
+        <p className="mt-3 break-all font-mono text-xs text-muted-foreground">{topic.id}</p>
+      </article>
+      {tops.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No comments in this window yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {tops.map((reply) => {
+            const nested = replies.filter((item) => item.parent === reply.id);
+            const selected = parentId === reply.id;
+            return (
+              <li key={reply.id} className="rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+                <p className="text-xs text-muted-foreground">
+                  {reply.author} · {formatWhen(reply.timestampMs)}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-base leading-7">{reply.body}</p>
+                <button
+                  type="button"
+                  className="mt-2 text-sm underline underline-offset-2"
+                  onClick={() => onAnswer(selected ? null : reply.id)}
+                >
+                  {selected ? "Commenting on the topic instead" : "Reply to this"}
+                </button>
+                {nested.length > 0 ? (
+                  <ul className="mt-3 flex flex-col gap-3 border-l border-border pl-3">
+                    {nested.map((child) => (
+                      <li key={child.id}>
+                        <p className="text-xs text-muted-foreground">
+                          {child.author} · {formatWhen(child.timestampMs)}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-base leading-7">{child.body}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function topicFrom(feed: FeedResponse, id: string): (FeedTopic & { missing?: boolean }) | null {
+  return (
+    feed.topics.find((topic) => topic.id === id) ?? {
+      id,
+      title: "Topic outside this window",
+      body: "",
+      author: "",
+      domains: [],
+      timestampMs: 0,
+      missing: true,
+    }
+  );
+}
+
+function addOptimistic(feed: FeedResponse, reply: FeedReply): FeedResponse {
+  if (feed.replies.some((item) => item.id === reply.id)) return feed;
+  return { ...feed, status: "ok", replies: [...feed.replies, reply] };
+}

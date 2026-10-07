@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { StartRoom } from "@/components/start-room";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FORUMER_CATALOG, RLN_DOCS, RLN_REGISTRY } from "@/lib/constants";
+import { cn } from "cn";
 
 export default function Home() {
   return (
@@ -12,7 +14,7 @@ export default function Home() {
           Fifty phones in the room. A few laptops on the relay.
         </h1>
         <p className="mt-5 text-lg leading-8 text-muted-foreground">
-          RLN membership and Forumer run in Logos Basecamp on a computer. Phones can join this meetup, write notes the room can see, and line up for that computer. Those notes never become Forumer posts.
+          RLN membership and the Forumer app run in Logos Basecamp on a computer. Phones can join this meetup, write notes the room can see, and line up for that computer. Those notes never become Forumer posts. A comment is a different path: the phone signs it, and this computer delivers the signed reply.
         </p>
       </header>
 
@@ -44,6 +46,16 @@ export default function Home() {
           />
         </div>
       </div>
+
+      <section className="max-w-3xl space-y-3">
+        <h2 className="font-heading text-3xl">Comment on a Forumer post from a phone</h2>
+        <p className="text-base leading-7 text-muted-foreground">
+          The phone creates a persona, stamps 16 bits of work, and signs the reply. The laptop running this page checks the signature and light-pushes the bytes to the public forum on logos.dev. The key stays in the browser. logos.dev does not ask for an RLN membership. This page does not post to logos.test, which does.
+        </p>
+        <Link href="/forum" className={cn(buttonVariants({ size: "lg" }), "h-12 px-4 text-base")}>
+          Comment on Forumer
+        </Link>
+      </section>
 
       <section className="max-w-3xl space-y-4">
         <h2 className="font-heading text-3xl">How to clear a 50-person circle without a budget</h2>

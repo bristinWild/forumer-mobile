@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Meter } from "@/components/meter";
@@ -274,7 +275,11 @@ function Room({
         <p className="text-sm text-muted-foreground">{session.code} · {identity.role}</p>
         <h1 className="font-heading text-3xl tracking-tight">{session.circleName}</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Notes on this phone stay on the laptop running the meetup. Posting on Forumer happens in Basecamp, on a computer.
+          Notes on this phone stay on the laptop running the meetup. To comment on a Forumer post, open the{" "}
+          <Link href="/forum" className="underline underline-offset-2">
+            comment page
+          </Link>
+          . That path signs here and sends the reply.
         </p>
       </header>
       <div className="space-y-4 px-5 py-4">
@@ -367,7 +372,7 @@ function Steps({
             <DialogHeader>
               <DialogTitle>The membership cannot hop to a phone</DialogTitle>
               <DialogDescription>
-                RLN Membership runs in Logos Basecamp. The password and credential stay on that device. Forumer installs from its catalog on macOS and Linux, not from an app store. This page relays the room so fifty phones can take part while a few laptops do the registration.
+                RLN Membership runs in Logos Basecamp. The password and credential stay on that device. The full Forumer app installs from its catalog on macOS and Linux. Comments are the piece a phone can send: the comment page signs a reply in this browser, and the laptop delivers it.
               </DialogDescription>
             </DialogHeader>
           </DialogContent>
