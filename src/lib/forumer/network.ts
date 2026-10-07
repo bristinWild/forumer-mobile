@@ -103,6 +103,47 @@ function node(): Promise<LightNode> {
   return booting;
 }
 
+export type RelayStatus = {
+  state: "ready" | "limited" | "down";
+  detail: string;
+  peers: number;
+  store: boolean;
+  lightPush: boolean;
+};
+
+export async function getRelayStatus(): Promise<RelayStatus> {
+  try {
+    const waku = await node();
+    const peers = await waku.getConnectedPeers();
+    const [store, lightPush] = await Promise.all([
+      peerReady(waku, Protocols.Store),
+      peerReady(waku, Protocols.LightPush),
+    ]);
+    const state = store && lightPush ? "ready" : store || lightPush ? "limited" : "down";
+    return { state, peers: peers.length, store, lightPush, detail: statusDetail(store, lightPush) };
+  } catch (error) {
+    const detail =
+      error instanceof Error && error.message
+        ? error.message
+        : "This computer cannot reach logos.dev.";
+    return { state: "down", detail, peers: 0, store: false, lightPush: false };
+  }
+}
+
+function peerReady(waku: LightNode, protocol: Protocols): Promise<boolean> {
+  return waitForRemotePeer(waku, [protocol], 4_000).then(
+    () => true,
+    () => false,
+  );
+}
+
+function statusDetail(store: boolean, lightPush: boolean): string {
+  if (store && lightPush) return "This computer can read the public forum and send comments.";
+  if (store) return "This computer can read the forum. Sending is not ready yet.";
+  if (lightPush) return "This computer can send. Reading the forum is not ready yet.";
+  return "No logos.dev peer is connected from this computer.";
+}
+
 function readPayload(payload: Uint8Array, nowMs: number): ForumerPost | null {
   try {
     const post = parseWire(payload);

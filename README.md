@@ -12,14 +12,20 @@ The catalog Basecamp uses:
 https://raw.githubusercontent.com/bristinWild/forumer-catalog/main/logos-repo.json
 ```
 
-## Run it
+## Two apps, one computer
+
+ForumerMobile is what each phone opens. Forumer Relay is what the laptop keeps open. The relay is the only process that connects to logos.dev. Phones sign comments and send the signed bytes to the relay.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:43123. The server listens on every interface, so a phone on the same Wi-Fi can open the laptop’s LAN address. Add it to the home screen if you want it to launch like an app.
+On the laptop, open [Forumer Relay](http://127.0.0.1:43123/relay). Leave it awake. It shows a QR and a link for the phones, and whether logos.dev can be read and written from this computer.
+
+Phones on the same Wi-Fi or hotspot open that link. That page is [ForumerMobile](http://127.0.0.1:43123/). The signing key stays in the phone’s local storage. Add it to the home screen if you want it to launch like an app.
+
+A guest network that hides devices from each other will not work. Use a phone hotspot: the laptop joins it, then everyone else joins it too.
 
 ```bash
 npm test
