@@ -1,3 +1,20 @@
+export function isUsableLan(ip: string): boolean {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return false;
+  if (ip.startsWith("127.") || ip.startsWith("169.254.") || ip.startsWith("172.30.")) return false;
+  return true;
+}
+
+export function readWifiAddress(read: (command: string, args: string[]) => string | null): string | null {
+  const info = read("networksetup", ["-getinfo", "Wi-Fi"]);
+  const fromService = info?.match(/IP address:\s*(\d+\.\d+\.\d+\.\d+)/)?.[1];
+  if (fromService && isUsableLan(fromService)) return fromService;
+  for (const iface of ["en0", "en1"]) {
+    const address = read("ipconfig", ["getifaddr", iface])?.trim();
+    if (address && isUsableLan(address)) return address;
+  }
+  return null;
+}
+
 export type HostCandidate = { iface: string; address: string };
 
 export function phoneLinkFromInput(raw: string): string | null {
@@ -21,7 +38,7 @@ export function phoneOrigins(candidates: HostCandidate[], port: string, preferre
     .filter((item) => item.score !== 0)
     .sort((a, b) => b.score - a.score || a.candidate.iface.localeCompare(b.candidate.iface))
     .map((item) => `http://${item.candidate.address}:${port}`);
-  if (!preferredAddress) return ranked;
+  if (!preferredAddress || !isUsableLan(preferredAddress)) return ranked;
   const preferred = `http://${preferredAddress}:${port}`;
   return [preferred, ...ranked.filter((origin) => origin !== preferred)];
 }

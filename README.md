@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-On the laptop, open [Forumer Relay](http://127.0.0.1:43123/relay). Leave it awake. It shows a QR and a link for the phones, and whether logos.dev can be read and written from this computer.
+On the laptop, open [Forumer Relay](http://127.0.0.1:43123/relay). Leave that terminal awake. The terminal prints `Phone:` with the Wi-Fi link, and the relay page shows that same link as a QR. It also shows whether logos.dev can be read and written from this computer.
 
 Phones on the same Wi-Fi or hotspot open that link. That page is [ForumerMobile](http://127.0.0.1:43123/). The signing key stays in the phone’s local storage. Add it to the home screen if you want it to launch like an app.
 

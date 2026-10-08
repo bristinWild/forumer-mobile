@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { phoneLinkFromInput, phoneOrigins } from "../src/lib/host.ts";
+import { phoneLinkFromInput, phoneOrigins, readWifiAddress } from "../src/lib/host.ts";
 
 test("the phone link prefers the Mac Wi-Fi address over a VPN address", () => {
   const origins = phoneOrigins(
@@ -29,6 +29,30 @@ test("a 172.30 address is not offered to phones", () => {
   );
   assert.equal(withWifi[0], "http://192.168.1.42:43123");
   assert.equal(withWifi.includes("http://172.30.0.2:43123"), false);
+});
+
+test("a preferred cloud address is not the phone link", () => {
+  const origins = phoneOrigins([{ iface: "en0", address: "192.168.1.42" }], "43123", "172.30.0.2");
+  assert.equal(origins[0], "http://192.168.1.42:43123");
+  assert.equal(origins.includes("http://172.30.0.2:43123"), false);
+});
+
+test("the Mac Wi-Fi service address is the phone link", () => {
+  const address = readWifiAddress((command, args) => {
+    if (command === "networksetup" && args[1] === "Wi-Fi") return "IP address: 192.168.0.24\n";
+    if (command === "ipconfig") return "10.0.0.8\n";
+    return null;
+  });
+  assert.equal(address, "192.168.0.24");
+});
+
+test("ipconfig supplies the phone link when the Wi-Fi service has no address", () => {
+  const address = readWifiAddress((command) => {
+    if (command === "networksetup") return "IP address: 172.30.0.2\n";
+    if (command === "ipconfig") return "10.0.0.8\n";
+    return null;
+  });
+  assert.equal(address, "10.0.0.8");
 });
 
 test("a typed Wi-Fi number becomes the phone link", () => {

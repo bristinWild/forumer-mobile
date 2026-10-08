@@ -54,8 +54,10 @@ function useOpenedAsLocalhost(): boolean {
   );
 }
 
-export function RelayDesk() {
-  const [host, setHost] = useState<HostInfo | null>(null);
+export function RelayDesk({ initialOrigins = [], pending = false }: { initialOrigins?: string[]; pending?: boolean }) {
+  const [host, setHost] = useState<HostInfo | null>(() =>
+    initialOrigins.length > 0 ? { localhost: false, origins: initialOrigins } : null,
+  );
   const [hostError, setHostError] = useState<string | null>(null);
   const [status, setStatus] = useState<RelayStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -65,10 +67,12 @@ export function RelayDesk() {
   const savedPhoneUrl = useSavedPhoneUrl();
 
   useEffect(() => {
+    if (pending) return;
     let cancel = false;
     getJson<HostInfo>("/api/host").then(
       (info) => {
-        if (!cancel) setHost(info);
+        if (cancel) return;
+        setHost((current) => (info.origins.length === 0 && current && current.origins.length > 0 ? current : info));
       },
       (error: unknown) => {
         if (!cancel) {
@@ -79,7 +83,7 @@ export function RelayDesk() {
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [pending]);
 
   useEffect(() => {
     let cancel = false;
@@ -128,7 +132,7 @@ export function RelayDesk() {
               <JoinQr url={phoneUrl} />
             ) : (
               <div className="flex size-52 items-center rounded-xl bg-muted px-4 text-sm text-muted-foreground">
-                {hostError ? "No link yet." : host ? "Enter the Wi-Fi address." : "Finding this computer’s address…"}
+                {hostError ? "No link yet." : pending || !host ? "Finding this computer’s Wi-Fi…" : "No Wi-Fi address on this computer."}
               </div>
             )}
           </div>
@@ -138,24 +142,24 @@ export function RelayDesk() {
               <CopyButton value={phoneUrl} label="Copy phone link" className="mt-3 h-11 w-full" />
             </>
           ) : null}
-          <div className="mt-4">
-            <Label htmlFor="phone-address">Wi-Fi address</Label>
-            <Input
-              id="phone-address"
-              value={savedPhoneUrl}
-              onChange={(event) => writeSavedPhoneUrl(event.target.value)}
-              placeholder="Type the Wi-Fi number"
-              inputMode="decimal"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              className="mt-2 h-11 font-mono"
-            />
-          </div>
-          {phoneUrl ? null : (
-            <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              Type the number from ipconfig getifaddr en0. The QR appears when the number is complete.
-            </p>
+          {phoneUrl || pending ? null : (
+            <div className="mt-4">
+              <Label htmlFor="phone-address">Wi-Fi address</Label>
+              <Input
+                id="phone-address"
+                value={savedPhoneUrl}
+                onChange={(event) => writeSavedPhoneUrl(event.target.value)}
+                placeholder="192.168.0.24"
+                inputMode="decimal"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="mt-2 h-11 font-mono"
+              />
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                The terminal prints Phone: with this number when you start the app on the Mac.
+              </p>
+            </div>
           )}
           {openedAsLocalhost && phoneUrl ? (
             <p className="mt-3 text-sm leading-6 text-muted-foreground">

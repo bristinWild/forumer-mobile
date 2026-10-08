@@ -42,3 +42,6 @@ next-env.d.ts
 
 # room relay state
 /data
+
+# Wi-Fi address written by npm run dev on the computer that hosts the relay
+/.phone-origin

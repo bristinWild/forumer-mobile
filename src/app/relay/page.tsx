@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { headers } from "next/headers";
+import { connection } from "next/server";
 import { RelayDesk } from "@/components/relay-desk";
+import { phoneOriginsFromHost } from "@/lib/lan-address";
 
 export const metadata: Metadata = {
   title: "Forumer Relay",
@@ -7,5 +11,16 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <RelayDesk />;
+  return (
+    <Suspense fallback={<RelayDesk pending />}>
+      <RelayWithAddress />
+    </Suspense>
+  );
+}
+
+async function RelayWithAddress() {
+  await connection();
+  const host = (await headers()).get("host") ?? "";
+  const port = host.match(/:(\d+)$/)?.[1] || "43123";
+  return <RelayDesk initialOrigins={phoneOriginsFromHost(port)} />;
 }
