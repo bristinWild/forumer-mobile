@@ -65,7 +65,7 @@ if (!lan) {
   let published = false;
   const onData = (chunk) => {
     buffer += chunk.toString();
-    const match = buffer.match(/https:\/\/[a-z0-9.-]+\.(?:lhr\.life|localhost\.run)/i);
+    const match = buffer.match(/https:\/\/[a-f0-9]{8,}\.lhr\.life/i);
     if (!match || published) return;
     published = true;
     publish(match[0]);
