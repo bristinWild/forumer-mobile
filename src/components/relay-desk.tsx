@@ -149,7 +149,6 @@ export function RelayDesk({ initialOrigins = [], pending = false }: { initialOri
                 id="phone-address"
                 value={savedPhoneUrl}
                 onChange={(event) => writeSavedPhoneUrl(event.target.value)}
-                placeholder="192.168.0.24"
                 inputMode="decimal"
                 autoCapitalize="none"
                 autoCorrect="off"
