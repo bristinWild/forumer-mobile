@@ -5,7 +5,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { JoinQr } from "@/components/join-qr";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ApiError, getJson } from "@/lib/client";
+
+const PHONE_URL_KEY = "forumer-phone-url";
+let savedPhoneUrl: string | undefined;
+const phoneUrlListeners = new Set<() => void>();
 
 type HostInfo = { localhost: boolean; origins: string[] };
 
@@ -16,6 +22,43 @@ type RelayStatus = {
   store: boolean;
   lightPush: boolean;
 };
+
+function currentSavedPhoneUrl(): string {
+  if (savedPhoneUrl === undefined) savedPhoneUrl = localStorage.getItem(PHONE_URL_KEY) ?? "";
+  return savedPhoneUrl;
+}
+
+function writeSavedPhoneUrl(value: string) {
+  savedPhoneUrl = value;
+  localStorage.setItem(PHONE_URL_KEY, value);
+  phoneUrlListeners.forEach((listener) => listener());
+}
+
+function useSavedPhoneUrl(): string {
+  return useSyncExternalStore(
+    (listener) => {
+      phoneUrlListeners.add(listener);
+      return () => phoneUrlListeners.delete(listener);
+    },
+    currentSavedPhoneUrl,
+    () => "",
+  );
+}
+
+function phoneLink(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  try {
+    const url = new URL(withScheme);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) return null;
+    if (url.hostname.startsWith("172.30.")) return null;
+    if (!url.port) url.port = "43123";
+    return `${url.origin}/`;
+  } catch {
+    return null;
+  }
+}
 
 function useOpenedAsLocalhost(): boolean {
   return useSyncExternalStore(
@@ -33,6 +76,7 @@ export function RelayDesk() {
   const [checking, setChecking] = useState(true);
   const [tick, setTick] = useState(0);
   const openedAsLocalhost = useOpenedAsLocalhost();
+  const savedPhoneUrl = useSavedPhoneUrl();
 
   useEffect(() => {
     let cancel = false;
@@ -71,8 +115,9 @@ export function RelayDesk() {
     };
   }, [tick]);
 
-  const phoneUrl = host?.origins[0] ? `${host.origins[0]}/` : null;
-  const extraOrigins = host?.origins.slice(1) ?? [];
+  const discovered = host?.origins[0] ? `${host.origins[0]}/` : null;
+  const phoneUrl = phoneLink(savedPhoneUrl) ?? discovered;
+  const extraOrigins = (host?.origins.slice(1) ?? []).filter((origin) => `${origin}/` !== phoneUrl);
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 px-5 py-8 sm:py-12">
@@ -97,7 +142,7 @@ export function RelayDesk() {
               <JoinQr url={phoneUrl} />
             ) : (
               <div className="flex size-52 items-center rounded-xl bg-muted px-4 text-sm text-muted-foreground">
-                {hostError ? "No link yet." : "Finding this computer’s address…"}
+                {hostError ? "No link yet." : host ? "Enter the Wi-Fi address." : "Finding this computer’s address…"}
               </div>
             )}
           </div>
@@ -107,14 +152,28 @@ export function RelayDesk() {
               <CopyButton value={phoneUrl} label="Copy phone link" className="mt-3 h-11 w-full" />
             </>
           ) : null}
+          <div className="mt-4">
+            <Label htmlFor="phone-address">Wi-Fi address</Label>
+            <Input
+              id="phone-address"
+              value={savedPhoneUrl}
+              onChange={(event) => writeSavedPhoneUrl(event.target.value)}
+              placeholder="192.168.1.42"
+              inputMode="decimal"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="mt-2 h-11 font-mono"
+            />
+          </div>
+          {host && !discovered ? (
+            <p className="mt-3 text-sm leading-6 text-destructive" role="alert">
+              172.30.0.2 is not your Wi-Fi. Enter the number from ipconfig getifaddr en0 on the Mac. The QR uses that.
+            </p>
+          ) : null}
           {openedAsLocalhost && phoneUrl ? (
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
               The address in this browser bar is only for this computer. Phones use the link above.
-            </p>
-          ) : null}
-          {host && host.origins.length === 0 ? (
-            <p className="mt-3 text-sm leading-6 text-destructive" role="alert">
-              This computer has no local network address. Join a Wi-Fi network or a phone hotspot, then refresh.
             </p>
           ) : null}
           {extraOrigins.length > 0 ? (

@@ -14,7 +14,7 @@ export function phoneOrigins(candidates: HostCandidate[], port: string, preferre
 function scoreAddress(candidate: HostCandidate): number {
   const ip = candidate.address;
   const name = candidate.iface.toLowerCase();
-  if (ip.startsWith("127.") || ip.startsWith("169.254.")) return 0;
+  if (ip.startsWith("127.") || ip.startsWith("169.254.") || ip.startsWith("172.30.")) return 0;
 
   let score = 10;
   if (ip.startsWith("192.168.")) score += 50;

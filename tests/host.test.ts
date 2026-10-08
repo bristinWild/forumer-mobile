@@ -17,6 +17,20 @@ test("the phone link prefers the Mac Wi-Fi address over a VPN address", () => {
   assert.ok(origins.indexOf("http://192.168.1.42:43123") < origins.indexOf("http://10.8.0.2:43123"));
 });
 
+test("a 172.30 address is not offered to phones", () => {
+  const alone = phoneOrigins([{ iface: "eth0", address: "172.30.0.2" }], "43123");
+  assert.deepEqual(alone, []);
+  const withWifi = phoneOrigins(
+    [
+      { iface: "eth0", address: "172.30.0.2" },
+      { iface: "en0", address: "192.168.1.42" },
+    ],
+    "43123",
+  );
+  assert.equal(withWifi[0], "http://192.168.1.42:43123");
+  assert.equal(withWifi.includes("http://172.30.0.2:43123"), false);
+});
+
 test("the address ipconfig returns is the phone link", () => {
   const origins = phoneOrigins(
     [
