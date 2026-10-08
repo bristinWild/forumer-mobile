@@ -2,8 +2,6 @@ import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { phoneOriginsFromHost } from "@/lib/lan-address";
 
-export const runtime = "nodejs";
-
 export async function GET(request: NextRequest) {
   await connection();
   return Response.json({
