@@ -37,8 +37,8 @@ const STORE_PEERS = [
 
 const LOOKBACK_MS = 24 * 60 * 60 * 1000 - 60_000;
 const CACHE_MS = 20_000;
-const DIAL_TIMEOUT_MS = 20_000;
-const QUERY_TIMEOUT_MS = 25_000;
+const DIAL_TIMEOUT_MS = 12_000;
+const QUERY_TIMEOUT_MS = 12_000;
 
 const routingInfo = {
   clusterId: CLUSTER_ID,
@@ -83,13 +83,12 @@ async function boot(): Promise<LightNode> {
     libp2p: { transports: [tcp()] },
   });
   if (!node.isStarted()) await node.start();
-  await Promise.all(
-    STORE_PEERS.map((addr) =>
-      node.dial(addr).catch((error: unknown) => {
-        console.warn("forumer peer did not connect", addr, error);
-      }),
-    ),
-  );
+  // A dead peer can leave dial() pending for minutes. Do not make the phone wait for every one.
+  for (const addr of STORE_PEERS) {
+    void node.dial(addr).catch((error: unknown) => {
+      console.warn("forumer peer did not connect", addr, error);
+    });
+  }
   await waitForRemotePeer(node, [Protocols.Store], DIAL_TIMEOUT_MS);
   return node;
 }

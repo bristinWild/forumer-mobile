@@ -40,7 +40,9 @@ const emptyFeed: FeedSnap = { feed: null, error: null, loading: true };
 let feedSnap: FeedSnap = emptyFeed;
 let feedRequest = 0;
 let feedStarted = false;
+let feedAbort: AbortController | null = null;
 const feedListeners = new Set<() => void>();
+const FEED_WAIT_MS = 25_000;
 
 function publishFeed(next: FeedSnap) {
   feedSnap = next;
@@ -49,16 +51,27 @@ function publishFeed(next: FeedSnap) {
 
 function refreshFeed() {
   const id = ++feedRequest;
+  feedAbort?.abort();
+  const controller = new AbortController();
+  feedAbort = controller;
+  const timer = setTimeout(() => controller.abort(), FEED_WAIT_MS);
   publishFeed({ ...feedSnap, loading: true, error: null });
-  getJson<FeedResponse>("/api/forumer/feed").then(
+  getJson<FeedResponse>("/api/forumer/feed", controller.signal).then(
     (feed) => {
+      clearTimeout(timer);
       if (id === feedRequest) publishFeed({ feed, error: null, loading: false });
     },
     (err: unknown) => {
+      clearTimeout(timer);
       if (id !== feedRequest) return;
+      const aborted = err instanceof DOMException && err.name === "AbortError";
       publishFeed({
         feed: feedSnap.feed,
-        error: err instanceof ApiError ? err.message : "Could not load the forum.",
+        error: aborted
+          ? "The laptop did not finish asking logos.dev. Leave Forumer Relay open, then try again."
+          : err instanceof ApiError
+            ? err.message
+            : "Could not load the forum.",
         loading: false,
       });
     },
@@ -289,11 +302,18 @@ export function ForumPhone() {
             onRefresh={refreshFeed}
           />
         ) : (
-          <p className="text-sm leading-6 text-muted-foreground">
-            {live.loading
-              ? "Asking the logos.dev store nodes for the public forum…"
-              : "The forum did not load."}
-          </p>
+          <div>
+            <p className="text-sm leading-6 text-muted-foreground">
+              {live.loading
+                ? "Asking logos.dev for the public forum. The first load can take a few seconds."
+                : "The forum did not load."}
+            </p>
+            {live.loading ? null : (
+              <Button type="button" className="mt-3 h-11" onClick={refreshFeed}>
+                Try again
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
