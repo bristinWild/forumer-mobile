@@ -25,9 +25,15 @@ import {
   type FeedResponse,
   type FeedTopic,
 } from "@/lib/forumer/codec";
+import {
+  parseSigningProfile,
+  serializeSigningProfile,
+  type SigningProfile,
+} from "@/lib/forumer/profile";
 
 const PERSONA_KEY = "forumer-persona-v1";
 const personaListeners = new Set<() => void>();
+let signingSnap: SigningProfile | null | undefined;
 
 type FeedSnap = { feed: FeedResponse | null; error: string | null; loading: boolean };
 const emptyFeed: FeedSnap = { feed: null, error: null, loading: true };
@@ -78,26 +84,40 @@ function emitPersona() {
   personaListeners.forEach((listener) => listener());
 }
 
-function usePersonaHex(): string | null {
+function currentSigning(): SigningProfile | null {
+  if (signingSnap === undefined) signingSnap = parseSigningProfile(localStorage.getItem(PERSONA_KEY));
+  return signingSnap;
+}
+
+function useSigning(): SigningProfile | null {
   return useSyncExternalStore(
     (listener) => {
       personaListeners.add(listener);
       return () => personaListeners.delete(listener);
     },
-    () => localStorage.getItem(PERSONA_KEY),
+    currentSigning,
     () => null,
   );
 }
 
-function writePersona(seed: Uint8Array) {
-  localStorage.setItem(PERSONA_KEY, toHex(seed));
+function writeSigning(profile: SigningProfile) {
+  signingSnap = profile;
+  localStorage.setItem(PERSONA_KEY, serializeSigningProfile(profile));
   emitPersona();
 }
 
-function createPersona() {
+function freshSeed(): string {
   const seed = new Uint8Array(32);
   crypto.getRandomValues(seed);
-  writePersona(seed);
+  return toHex(seed);
+}
+
+function createPersona() {
+  writeSigning({ seed: freshSeed(), disclosure: "persona", alias: "", showFingerprint: true });
+}
+
+function replaceKey(current: SigningProfile) {
+  writeSigning({ ...current, seed: freshSeed() });
 }
 
 function nowMs() {
@@ -124,7 +144,7 @@ export function ForumPhone() {
   const [tried, setTried] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sentId, setSentId] = useState<string | null>(null);
-  const personaHex = usePersonaHex();
+  const signing = useSigning();
   const shown = live.feed
     ? {
         ...live.feed,
@@ -136,12 +156,16 @@ export function ForumPhone() {
     : null;
 
   const topic = topicId && shown ? topicFrom(shown, topicId) : null;
-  const persona = personaHex && /^[0-9a-f]{64}$/.test(personaHex) ? personaHex : null;
-  const personaLabel = persona ? fingerprint(publicKeyFromSeed(fromHex(persona))) : null;
+  const personaLabel = signing ? fingerprint(publicKeyFromSeed(fromHex(signing.seed))) : null;
+  const signingLabel = signing ? signingLabelFor(signing, personaLabel ?? "") : null;
+  const aliasBytes = signing ? new TextEncoder().encode(signing.alias.trim()).length : 0;
+  const canSend = Boolean(
+    signing && (signing.disclosure !== "alias" || (signing.alias.trim().length > 0 && aliasBytes <= 32)),
+  );
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!topic || !persona) return;
+    if (!topic || !signing || !canSend) return;
     const text = body.trim();
     const root = topic.id;
     const parent = parentId ?? topic.id;
@@ -155,7 +179,10 @@ export function ForumPhone() {
         root,
         parent,
         timestampMs: nowMs(),
-        seed: fromHex(persona),
+        seed: fromHex(signing.seed),
+        disclosure: signing.disclosure,
+        alias: signing.alias,
+        showFingerprint: signing.showFingerprint,
         yieldEvery: 2000,
         onTried: setTried,
       });
@@ -199,15 +226,20 @@ export function ForumPhone() {
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {topic
             ? "This phone signs the reply. The computer running ForumerMobile only delivers the signed bytes to logos.dev."
-            : "Topics from about the last day on logos.dev. This browser holds the persona and signs the comment."}
+            : "Topics from about the last day on logos.dev. This browser holds the signing key and signs the comment."}
         </p>
       </header>
 
       <div className="flex flex-1 flex-col gap-4 px-5 py-4 pb-28">
         <PersonaBar
-          label={personaLabel}
+          signing={signing}
+          label={signingLabel}
+          fingerprintLabel={personaLabel}
           onCreate={createPersona}
-          onReplace={createPersona}
+          onChange={writeSigning}
+          onReplace={() => {
+            if (signing) replaceKey(signing);
+          }}
         />
 
         {live.error && !error ? (
@@ -284,14 +316,18 @@ export function ForumPhone() {
               placeholder="A reply the public forum can verify."
               className="w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
-            <Button type="submit" className="h-12 w-full text-base" disabled={!persona || pending !== null || body.trim().length === 0}>
+            <Button type="submit" className="h-12 w-full text-base" disabled={!canSend || pending !== null || body.trim().length === 0}>
               {pending === "sign"
                 ? `Stamping on this phone… ${tried.toLocaleString()} hashes`
                 : pending === "send"
                   ? "Sending the signed comment…"
-                  : persona
-                    ? "Send comment"
-                    : "Create a signing key first"}
+                  : !signing
+                    ? "Create a signing key first"
+                    : signing.disclosure === "alias" && signing.alias.trim().length === 0
+                      ? "Type a name first"
+                      : signing.disclosure === "anonymous"
+                        ? "Send anonymous comment"
+                        : "Send comment"}
             </Button>
           </div>
         </form>
@@ -300,20 +336,36 @@ export function ForumPhone() {
   );
 }
 
+function signingLabelFor(signing: SigningProfile, fingerprintLabel: string): string {
+  if (signing.disclosure === "anonymous") return "Anonymous";
+  if (signing.disclosure === "alias") {
+    const name = signing.alias.trim();
+    if (!name) return "A name";
+    return signing.showFingerprint ? `${name} · ${fingerprintLabel}` : name;
+  }
+  return fingerprintLabel;
+}
+
 function PersonaBar({
+  signing,
   label,
+  fingerprintLabel,
   onCreate,
+  onChange,
   onReplace,
 }: {
+  signing: SigningProfile | null;
   label: string | null;
+  fingerprintLabel: string | null;
   onCreate: () => void;
+  onChange: (profile: SigningProfile) => void;
   onReplace: () => void;
 }) {
-  if (!label) {
+  if (!signing || !label || !fingerprintLabel) {
     return (
       <div className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
         <p className="text-sm leading-6 text-muted-foreground">
-          This browser has no Forumer persona yet. The key is created here and stays in local storage. It is not the persona inside Basecamp.
+          This browser has no Forumer signing key yet. The key is created here and stays on this phone for the next time you open it. It is not the persona inside Basecamp.
         </p>
         <Button type="button" className="mt-3 h-11" onClick={onCreate}>
           Create a signing key
@@ -321,29 +373,104 @@ function PersonaBar({
       </div>
     );
   }
+
+  const nameTooLong = new TextEncoder().encode(signing.alias.trim()).length > 32;
+
   return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-      <div>
-        <p className="text-xs text-muted-foreground">Signing as</p>
-        <p className="font-mono text-sm">{label}</p>
+    <div className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs text-muted-foreground">Signing as</p>
+          <p className="font-mono text-sm">{label}</p>
+        </div>
+        <Dialog>
+          <DialogTrigger render={<Button variant="outline" className="h-11 shrink-0" />}>
+            New key
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Replace the key on this phone</DialogTitle>
+              <DialogDescription>
+                Comments already sent stay under the old key. The next comment uses a new one. The choice of persona, name, or anonymous stays. Clearing this site’s data deletes the key, and there is no recovery phrase.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogClose render={<Button type="button" className="h-11" onClick={onReplace} />}>
+              Create a new key
+            </DialogClose>
+          </DialogContent>
+        </Dialog>
       </div>
-      <Dialog>
-        <DialogTrigger render={<Button variant="outline" className="h-11 shrink-0" />}>
-          New key
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Replace the key on this phone</DialogTitle>
-            <DialogDescription>
-              Comments already sent stay under {label}. The next comment uses a new key. Clearing this site’s data deletes the key, and there is no recovery phrase.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogClose render={<Button type="button" className="h-11" onClick={onReplace} />}>
-            Create a new key
-          </DialogClose>
-        </DialogContent>
-      </Dialog>
+      <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label="How this comment is signed">
+        <SignChoice
+          pressed={signing.disclosure === "persona"}
+          onClick={() => onChange({ ...signing, disclosure: "persona" })}
+        >
+          Persona
+        </SignChoice>
+        <SignChoice
+          pressed={signing.disclosure === "alias"}
+          onClick={() => onChange({ ...signing, disclosure: "alias" })}
+        >
+          Name
+        </SignChoice>
+        <SignChoice
+          pressed={signing.disclosure === "anonymous"}
+          onClick={() => onChange({ ...signing, disclosure: "anonymous" })}
+        >
+          Anonymous
+        </SignChoice>
+      </div>
+      {signing.disclosure === "alias" ? (
+        <div className="mt-3">
+          <Label htmlFor="signing-name">Name on the comment</Label>
+          <Input
+            id="signing-name"
+            value={signing.alias}
+            onChange={(event) => onChange({ ...signing, alias: event.target.value })}
+            placeholder="Ada"
+            className="mt-2 h-11 text-base"
+            autoComplete="nickname"
+          />
+          {nameTooLong ? (
+            <p className="mt-2 text-sm text-destructive" role="alert">
+              That name is longer than Forumer allows.
+            </p>
+          ) : null}
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={signing.showFingerprint}
+              onChange={(event) => onChange({ ...signing, showFingerprint: event.target.checked })}
+            />
+            Show {fingerprintLabel} next to the name
+          </label>
+        </div>
+      ) : null}
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+        {signing.disclosure === "anonymous"
+          ? "The comment shows Anonymous. Stamping it takes longer. "
+          : signing.disclosure === "persona"
+            ? `Comments show ${fingerprintLabel}. `
+            : "Comments show the name you type. "}
+        This choice and the key are saved on this phone.
+      </p>
     </div>
+  );
+}
+
+function SignChoice({
+  pressed,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <Button type="button" variant={pressed ? "default" : "outline"} className="h-11" aria-pressed={pressed} onClick={onClick}>
+      {children}
+    </Button>
   );
 }
 

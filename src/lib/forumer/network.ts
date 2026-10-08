@@ -18,6 +18,7 @@ import {
   type ForumerPost,
   assertFresh,
   base64ToBytes,
+  fingerprint,
   parseWire,
   placementProblem,
   toFeedReply,
@@ -234,7 +235,9 @@ export async function publishReply(wireBase64: string, nowMs = Date.now()): Prom
   const post = parseWire(bytes);
   if (post.kind !== "reply") throw new ForumerError("This page sends comments, not new topics.");
   if (post.forum !== FORUM) throw new ForumerError("Comments from here go to the public forum.");
-  if (post.disclosure !== "persona") throw new ForumerError("Comments from a phone are signed as a persona.");
+  if (post.disclosure !== "persona" && post.disclosure !== "alias" && post.disclosure !== "anonymous") {
+    throw new ForumerError("That comment does not say how it is signed.");
+  }
   verifyPost(post);
   assertFresh(post.timestampMs, nowMs);
   const parent = cache?.posts.find((item) => item.id === post.parent);
@@ -268,5 +271,5 @@ export async function publishReply(wireBase64: string, nowMs = Date.now()): Prom
 }
 
 function fingerprintOf(post: ForumerPost): string {
-  return toFeedReply(post).author;
+  return fingerprint(post.publicKey);
 }

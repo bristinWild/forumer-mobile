@@ -20,6 +20,7 @@ import {
   workBits,
   type ForumerPost,
 } from "../src/lib/forumer/codec.ts";
+import { parseSigningProfile, serializeSigningProfile } from "../src/lib/forumer/profile.ts";
 
 const RFC_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 const RFC_PUBLIC = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
@@ -102,6 +103,61 @@ test("a signed comment verifies, and a changed body does not", async () => {
   badSig[0] = (badSig[0] ?? 0) ^ 0xff;
   assert.throws(() => verifyPost({ ...signed.post, signature: badSig }, 8), /signature/i);
   assert.throws(() => verifyPost(signed.post, 16), /proof-of-work/i);
+});
+
+test("a name or anonymous comment is a different signature, same key", async () => {
+  const seed = fromHex("44".repeat(32));
+  const root = "ef".repeat(16);
+  const named = await signPersonaReply({
+    body: "hello",
+    root,
+    parent: root,
+    timestampMs: 1_700_000_000_000,
+    seed,
+    powBits: 0,
+    disclosure: "alias",
+    alias: "Ada",
+    showFingerprint: true,
+  });
+  verifyPost(named.post, 0);
+  assert.equal(named.post.disclosure, "alias");
+  assert.equal(named.author, `Ada · ${fingerprint(named.post.publicKey)}`);
+
+  const hidden = await signPersonaReply({
+    body: "hello",
+    root,
+    parent: root,
+    timestampMs: 1_700_000_000_000,
+    seed,
+    powBits: 0,
+    disclosure: "anonymous",
+  });
+  assert.equal(hidden.post.disclosure, "anonymous");
+  assert.equal(hidden.post.alias, "");
+  assert.equal(hidden.post.showFingerprint, false);
+  assert.equal(hidden.author, "Anonymous");
+  assert.equal(hidden.post.publicKey.length, named.post.publicKey.length);
+  assert.throws(() => verifyPost(hidden.post), /proof-of-work/i);
+});
+
+test("a saved signing key still loads, and a chosen name is kept", () => {
+  const seed = "ab".repeat(32);
+  const legacy = parseSigningProfile(seed);
+  assert.equal(legacy?.disclosure, "persona");
+  assert.equal(legacy?.seed, seed);
+  const saved = serializeSigningProfile({
+    seed,
+    disclosure: "alias",
+    alias: "Ada",
+    showFingerprint: false,
+  });
+  assert.deepEqual(parseSigningProfile(saved), {
+    seed,
+    disclosure: "alias",
+    alias: "Ada",
+    showFingerprint: false,
+  });
+  assert.equal(parseSigningProfile("not-a-key"), null);
 });
 
 test("rejects a reply nested deeper than Forumer allows", () => {

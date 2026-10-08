@@ -303,6 +303,20 @@ function sameDomains(domains: string[]): boolean {
   return normalized.length === domains.length && normalized.every((domain, index) => domain === domains[index]);
 }
 
+function presentation(
+  disclosure: Disclosure,
+  alias: string | undefined,
+  showFingerprint: boolean | undefined,
+): { alias: string; showFingerprint: boolean } {
+  if (disclosure === "anonymous") return { alias: "", showFingerprint: false };
+  if (disclosure === "alias") {
+    const name = (alias ?? "").trim();
+    if (!name || byteLength(name) > 32) throw new ForumerError("That name is empty or longer than Forumer allows.");
+    return { alias: name, showFingerprint: showFingerprint !== false };
+  }
+  return { alias: "", showFingerprint: true };
+}
+
 function minimumPow(disclosure: Disclosure): number {
   return disclosure === "anonymous" ? ANONYMOUS_POW_BITS : PERSONA_POW_BITS;
 }
@@ -476,6 +490,9 @@ export type SignReplyInput = {
   parent: string;
   timestampMs: number;
   seed: Uint8Array;
+  disclosure?: Disclosure;
+  alias?: string;
+  showFingerprint?: boolean;
   powBits?: number;
   nonceStart?: Uint8Array;
   yieldEvery?: number;
@@ -490,7 +507,9 @@ export async function signPersonaReply(input: SignReplyInput): Promise<SignedRep
     throw new ForumerError("A comment has to name the topic it answers.");
   }
   if (input.timestampMs <= 0) throw new ForumerError("That post has no timestamp.");
-  const powBits = input.powBits ?? PERSONA_POW_BITS;
+  const disclosure = input.disclosure ?? "persona";
+  const presented = presentation(disclosure, input.alias, input.showFingerprint);
+  const powBits = input.powBits ?? (disclosure === "anonymous" ? ANONYMOUS_POW_BITS : PERSONA_POW_BITS);
   if (!Number.isInteger(powBits) || powBits < 0 || powBits > 32) throw new ForumerError("Bad proof-of-work setting.");
 
   const publicKey = publicKeyFromSeed(input.seed);
@@ -514,9 +533,9 @@ export async function signPersonaReply(input: SignReplyInput): Promise<SignedRep
     media: [],
     timestampMs: input.timestampMs,
     publicKey,
-    disclosure: "persona",
-    alias: "",
-    showFingerprint: true,
+    disclosure,
+    alias: presented.alias,
+    showFingerprint: presented.showFingerprint,
     powBits,
     nonce,
     signature: new Uint8Array(64),
