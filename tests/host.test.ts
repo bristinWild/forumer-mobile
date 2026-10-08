@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { phoneOrigins } from "../src/lib/host.ts";
+
+test("the phone link prefers the Mac Wi-Fi address over a VPN address", () => {
+  const origins = phoneOrigins(
+    [
+      { iface: "utun0", address: "10.8.0.2" },
+      { iface: "en0", address: "192.168.1.42" },
+      { iface: "bridge0", address: "192.168.64.1" },
+      { iface: "lo0", address: "127.0.0.1" },
+    ],
+    "43123",
+  );
+  assert.equal(origins[0], "http://192.168.1.42:43123");
+  assert.equal(origins.includes("http://127.0.0.1:43123"), false);
+  assert.ok(origins.indexOf("http://192.168.1.42:43123") < origins.indexOf("http://10.8.0.2:43123"));
+});
