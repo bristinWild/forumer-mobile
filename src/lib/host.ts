@@ -17,6 +17,22 @@ export function readWifiAddress(read: (command: string, args: string[]) => strin
 
 export type HostCandidate = { iface: string; address: string };
 
+export function publishedPhoneLink(raw: string): string | null {
+  const compact = raw.trim();
+  if (!compact) return null;
+  try {
+    const url = new URL(compact);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    const host = url.hostname;
+    if (!host || host === "localhost" || host.endsWith(".localhost")) return null;
+    if (host.startsWith("127.") || host.startsWith("169.254.") || host.startsWith("172.30.")) return null;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return isUsableLan(host) ? `${url.origin}/` : null;
+    return `${url.origin}/`;
+  } catch {
+    return null;
+  }
+}
+
 export function phoneLinkFromInput(raw: string): string | null {
   const compact = raw.replace(/\s+/g, "");
   if (!compact) return null;

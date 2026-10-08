@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
-import { isUsableLan, phoneOrigins, readWifiAddress, type HostCandidate } from "@/lib/host";
+import { isUsableLan, phoneOrigins, publishedPhoneLink, readWifiAddress, type HostCandidate } from "@/lib/host";
 
 export function phoneOriginsFromHost(port: string): string[] {
   const preferred = [readWifiAddress(readCommand), readEnv("PHONE_ORIGIN"), readOriginFile()].find((ip) =>
@@ -20,6 +20,15 @@ function readOriginFile(): string | null {
   try {
     const value = readFileSync(join(process.cwd(), ".phone-origin"), "utf8").trim();
     return value || null;
+  } catch {
+    return null;
+  }
+}
+
+export function readPublishedPhoneUrl(): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(join(process.cwd(), "public", "phone.json"), "utf8")) as { url?: unknown };
+    return typeof parsed.url === "string" ? publishedPhoneLink(parsed.url) : null;
   } catch {
     return null;
   }

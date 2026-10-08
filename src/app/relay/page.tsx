@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { RelayDesk } from "@/components/relay-desk";
-import { phoneOriginsFromHost } from "@/lib/lan-address";
+import { phoneOriginsFromHost, readPublishedPhoneUrl } from "@/lib/lan-address";
 
 export const metadata: Metadata = {
   title: "Forumer Relay",
@@ -22,5 +22,5 @@ async function RelayWithAddress() {
   await connection();
   const host = (await headers()).get("host") ?? "";
   const port = host.match(/:(\d+)$/)?.[1] || "43123";
-  return <RelayDesk initialOrigins={phoneOriginsFromHost(port)} />;
+  return <RelayDesk initialOrigins={phoneOriginsFromHost(port)} initialPhoneUrl={readPublishedPhoneUrl()} />;
 }

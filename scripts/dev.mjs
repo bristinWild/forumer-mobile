@@ -1,69 +1,87 @@
-import { execFileSync, spawn } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { detectLanAddress } from "./lan.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const port = "43123";
+const phoneFile = join(root, "public", "phone.json");
 const originFile = join(root, ".phone-origin");
 
-function usable(ip) {
-  return (
-    /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) &&
-    !ip.startsWith("127.") &&
-    !ip.startsWith("169.254.") &&
-    !ip.startsWith("172.30.")
-  );
-}
-
-function wifiAddress() {
-  if (process.platform !== "darwin") return "";
+function publish(url) {
+  const href = url.endsWith("/") ? url : `${url}/`;
+  mkdirSync(join(root, "public"), { recursive: true });
+  writeFileSync(phoneFile, `${JSON.stringify({ url: href })}\n`);
   try {
-    const info = execFileSync("/usr/sbin/networksetup", ["-getinfo", "Wi-Fi"], {
-      encoding: "utf8",
-      timeout: 1000,
-    });
-    const fromService = info.match(/IP address:\s*(\d+\.\d+\.\d+\.\d+)/)?.[1];
-    if (fromService && usable(fromService)) return fromService;
+    const host = new URL(href).hostname;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) writeFileSync(originFile, `${host}\n`);
+    else rmSync(originFile, { force: true });
   } catch {
-    // The Wi-Fi service can be missing. The interface address is the fallback.
+    rmSync(originFile, { force: true });
   }
-  for (const iface of ["en0", "en1"]) {
-    try {
-      const address = execFileSync("/usr/sbin/ipconfig", ["getifaddr", iface], {
-        encoding: "utf8",
-        timeout: 1000,
-      }).trim();
-      if (usable(address)) return address;
-    } catch {
-      continue;
-    }
-  }
-  return "";
+  console.log(`\nPhone: ${href}\n`);
+  return href;
 }
 
-const discovered = wifiAddress();
-const inherited = (process.env.PHONE_ORIGIN ?? "").trim();
-const phone = discovered || (usable(inherited) ? inherited : "");
-
-if (phone) {
-  writeFileSync(originFile, `${phone}\n`);
-  console.log(`\nPhone: http://${phone}:43123/\n`);
-} else {
+const lan = detectLanAddress();
+if (lan) publish(`http://${lan}:${port}/`);
+else {
+  rmSync(phoneFile, { force: true });
   rmSync(originFile, { force: true });
 }
 
 const env = { ...process.env };
-if (phone) env.PHONE_ORIGIN = phone;
+if (lan) env.PHONE_ORIGIN = lan;
 else delete env.PHONE_ORIGIN;
 
-const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "0.0.0.0", "-p", "43123"], {
+const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "0.0.0.0", "-p", port], {
   stdio: "inherit",
   env,
   cwd: root,
 });
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => child.kill(signal));
+let tunnel;
+if (!lan) {
+  tunnel = spawn(
+    "ssh",
+    [
+      "-T",
+      "-o",
+      "StrictHostKeyChecking=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-o",
+      "BatchMode=yes",
+      "-R",
+      `80:127.0.0.1:${port}`,
+      "nokey@localhost.run",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let buffer = "";
+  let published = false;
+  const onData = (chunk) => {
+    buffer += chunk.toString();
+    const match = buffer.match(/https:\/\/[a-z0-9.-]+\.(?:lhr\.life|localhost\.run)/i);
+    if (!match || published) return;
+    published = true;
+    publish(match[0]);
+  };
+  tunnel.stdout.on("data", onData);
+  tunnel.stderr.on("data", onData);
 }
 
-child.on("exit", (code) => process.exit(code ?? 0));
+function stop(signal) {
+  child.kill(signal);
+  tunnel?.kill(signal);
+}
+
+process.on("SIGINT", () => stop("SIGINT"));
+process.on("SIGTERM", () => stop("SIGTERM"));
+child.on("exit", (code) => {
+  tunnel?.kill("SIGTERM");
+  process.exit(code ?? 0);
+});
