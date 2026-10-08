@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, getJson } from "@/lib/client";
+import { phoneLinkFromInput } from "@/lib/host";
 
 const PHONE_URL_KEY = "forumer-phone-url";
 let savedPhoneUrl: string | undefined;
@@ -43,21 +44,6 @@ function useSavedPhoneUrl(): string {
     currentSavedPhoneUrl,
     () => "",
   );
-}
-
-function phoneLink(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-  try {
-    const url = new URL(withScheme);
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) return null;
-    if (url.hostname.startsWith("172.30.")) return null;
-    if (!url.port) url.port = "43123";
-    return `${url.origin}/`;
-  } catch {
-    return null;
-  }
 }
 
 function useOpenedAsLocalhost(): boolean {
@@ -116,7 +102,7 @@ export function RelayDesk() {
   }, [tick]);
 
   const discovered = host?.origins[0] ? `${host.origins[0]}/` : null;
-  const phoneUrl = phoneLink(savedPhoneUrl) ?? discovered;
+  const phoneUrl = phoneLinkFromInput(savedPhoneUrl) ?? discovered;
   const extraOrigins = (host?.origins.slice(1) ?? []).filter((origin) => `${origin}/` !== phoneUrl);
 
   return (
@@ -158,7 +144,7 @@ export function RelayDesk() {
               id="phone-address"
               value={savedPhoneUrl}
               onChange={(event) => writeSavedPhoneUrl(event.target.value)}
-              placeholder="192.168.1.42"
+              placeholder="Type the Wi-Fi number"
               inputMode="decimal"
               autoCapitalize="none"
               autoCorrect="off"
@@ -166,11 +152,11 @@ export function RelayDesk() {
               className="mt-2 h-11 font-mono"
             />
           </div>
-          {host && !discovered ? (
-            <p className="mt-3 text-sm leading-6 text-destructive" role="alert">
-              172.30.0.2 is not your Wi-Fi. Enter the number from ipconfig getifaddr en0 on the Mac. The QR uses that.
+          {phoneUrl ? null : (
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
+              Type the number from ipconfig getifaddr en0. The QR appears when the number is complete.
             </p>
-          ) : null}
+          )}
           {openedAsLocalhost && phoneUrl ? (
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
               The address in this browser bar is only for this computer. Phones use the link above.

@@ -1,5 +1,20 @@
 export type HostCandidate = { iface: string; address: string };
 
+export function phoneLinkFromInput(raw: string): string | null {
+  const compact = raw.replace(/\s+/g, "");
+  if (!compact) return null;
+  const withScheme = /^https?:\/\//i.test(compact) ? compact : `http://${compact}`;
+  try {
+    const url = new URL(withScheme);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) return null;
+    if (url.hostname.startsWith("172.30.") || url.hostname.startsWith("127.")) return null;
+    if (!url.port) url.port = "43123";
+    return `${url.origin}/`;
+  } catch {
+    return null;
+  }
+}
+
 export function phoneOrigins(candidates: HostCandidate[], port: string, preferredAddress?: string | null): string[] {
   const ranked = candidates
     .map((candidate) => ({ candidate, score: scoreAddress(candidate) }))

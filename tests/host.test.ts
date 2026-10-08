@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { phoneOrigins } from "../src/lib/host.ts";
+import { phoneLinkFromInput, phoneOrigins } from "../src/lib/host.ts";
 
 test("the phone link prefers the Mac Wi-Fi address over a VPN address", () => {
   const origins = phoneOrigins(
@@ -29,6 +29,13 @@ test("a 172.30 address is not offered to phones", () => {
   );
   assert.equal(withWifi[0], "http://192.168.1.42:43123");
   assert.equal(withWifi.includes("http://172.30.0.2:43123"), false);
+});
+
+test("a typed Wi-Fi number becomes the phone link", () => {
+  assert.equal(phoneLinkFromInput("192.168.1.42"), "http://192.168.1.42:43123/");
+  assert.equal(phoneLinkFromInput("192.168.1.42 "), "http://192.168.1.42:43123/");
+  assert.equal(phoneLinkFromInput("172.30.0.2"), null);
+  assert.equal(phoneLinkFromInput(""), null);
 });
 
 test("the address ipconfig returns is the phone link", () => {
