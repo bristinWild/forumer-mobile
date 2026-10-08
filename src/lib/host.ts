@@ -1,11 +1,14 @@
 export type HostCandidate = { iface: string; address: string };
 
-export function phoneOrigins(candidates: HostCandidate[], port: string): string[] {
-  return candidates
+export function phoneOrigins(candidates: HostCandidate[], port: string, preferredAddress?: string | null): string[] {
+  const ranked = candidates
     .map((candidate) => ({ candidate, score: scoreAddress(candidate) }))
     .filter((item) => item.score !== 0)
     .sort((a, b) => b.score - a.score || a.candidate.iface.localeCompare(b.candidate.iface))
     .map((item) => `http://${item.candidate.address}:${port}`);
+  if (!preferredAddress) return ranked;
+  const preferred = `http://${preferredAddress}:${port}`;
+  return [preferred, ...ranked.filter((origin) => origin !== preferred)];
 }
 
 function scoreAddress(candidate: HostCandidate): number {
@@ -18,7 +21,7 @@ function scoreAddress(candidate: HostCandidate): number {
   else if (isPrivate172(ip)) score += 40;
   else if (ip.startsWith("10.")) score += 15;
 
-  if (name === "en0") score += 40;
+  if (name === "en0") score += 200;
   else if (/^en\d+$/.test(name)) score += 20;
   else if (name === "wlan0" || name === "wifi" || name.startsWith("wl")) score += 20;
 
