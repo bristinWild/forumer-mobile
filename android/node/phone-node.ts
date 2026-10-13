@@ -1,0 +1,118 @@
+import { timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { bytesToBase64, ForumerError, fromHex, signPersonaReply, type Disclosure } from "@/lib/forumer/codec";
+import { getFeed, getRelayStatus, publishReply } from "@/lib/forumer/network";
+
+const port = 17331;
+const token = process.argv[2] ?? "";
+const htmlPath = join(dirname(process.argv[1] ?? "."), "phone.html");
+
+if (!/^[0-9a-f]{64}$/.test(token)) {
+  console.error("ForumerMobile refused to start without a local access token.");
+  process.exit(1);
+}
+
+function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
+  const payload = typeof body === "string" ? body : JSON.stringify(body);
+  response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+  response.end(payload);
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > 64_000) {
+        reject(new ForumerError("That comment is too large."));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    request.on("error", reject);
+  });
+}
+
+function disclosureOf(value: unknown): Disclosure {
+  if (value === "alias" || value === "anonymous" || value === "persona") return value;
+  throw new ForumerError("Choose persona, a name, or anonymous.");
+}
+
+function authorized(request: IncomingMessage): boolean {
+  const header = request.headers["x-forumer-token"];
+  const presented = Array.isArray(header) ? header[0] : header;
+  if (!presented) return false;
+  const given = Buffer.from(presented);
+  const expected = Buffer.from(token);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+async function handle(request: IncomingMessage, response: ServerResponse) {
+  if (!authorized(request)) {
+    send(response, 401, { error: "This phone did not authorize that request." });
+    return;
+  }
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/phone.html")) {
+    const page = readFileSync(htmlPath, "utf8").replaceAll("__FORUMER_TOKEN__", token);
+    send(response, 200, page, "text/html; charset=utf-8");
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/api/status") {
+    send(response, 200, await getRelayStatus());
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/api/feed") {
+    send(response, 200, await getFeed(url.searchParams.get("force") === "1"));
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/reply") {
+    const parsed = JSON.parse(await readBody(request)) as {
+      body?: unknown;
+      root?: unknown;
+      parent?: unknown;
+      seed?: unknown;
+      disclosure?: unknown;
+      alias?: unknown;
+    };
+    if (typeof parsed.body !== "string" || typeof parsed.root !== "string" || typeof parsed.parent !== "string") {
+      throw new ForumerError("A comment needs a topic and some text.");
+    }
+    if (typeof parsed.seed !== "string" || !/^[0-9a-f]{64}$/.test(parsed.seed)) {
+      throw new ForumerError("The signing key on this phone is missing.");
+    }
+    const disclosure = disclosureOf(parsed.disclosure);
+    const signed = await signPersonaReply({
+      body: parsed.body,
+      root: parsed.root,
+      parent: parsed.parent,
+      timestampMs: Date.now(),
+      seed: fromHex(parsed.seed),
+      disclosure,
+      alias: typeof parsed.alias === "string" ? parsed.alias : "",
+      showFingerprint: disclosure === "persona",
+    });
+    const delivered = await publishReply(bytesToBase64(signed.wire));
+    send(response, 200, delivered);
+    return;
+  }
+  send(response, 404, { error: "Not found." });
+}
+
+const server = createServer((request, response) => {
+  handle(request, response).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "The phone could not finish that.";
+    const status = error instanceof ForumerError ? error.status : 500;
+    if (!response.headersSent) send(response, status, { error: message });
+    else response.end();
+  });
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`ForumerMobile listening on ${port}`);
+});

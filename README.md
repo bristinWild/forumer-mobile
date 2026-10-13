@@ -31,3 +31,16 @@ A guest network that hides devices from each other will not work. Use a phone ho
 npm test
 npm run lint
 ```
+
+## Phone-only Android app
+
+The browser on a phone cannot open the TCP connection logos.dev expects. The Android app runs that connection inside the phone, so no laptop has to stay open.
+
+The install file is [android/ForumerMobile.apk](android/ForumerMobile.apk), about 17 MB. Stop the older 54 MB download if it is still on screen. Copy this file to the Xiaomi and open it. Android will ask you to allow install from that app. Leave ForumerMobile open, or leave its notification up, while you read and send. The signing key stays on the phone and is not included in backups.
+
+To build that file again:
+
+```bash
+npm install
+bash android/build-apk.sh
+```

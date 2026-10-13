@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="forumer-token" content="__FORUMER_TOKEN__" />
+    <title>ForumerMobile</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f3efe4;
+        --ink: #243528;
+        --muted: #5d675c;
+        --card: #f7f3ea;
+        --line: rgba(36, 53, 40, 0.12);
+        --accent: #2f4a38;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 16px/1.45 Georgia, "Iowan Old Style", Palatino, serif;
+      }
+      main { max-width: 40rem; margin: 0 auto; padding: 1.25rem 1rem 5rem; }
+      h1 { font-size: 2.1rem; line-height: 1; margin: 0.2rem 0 0.6rem; font-weight: 560; }
+      h2 { font-size: 1.35rem; margin: 0 0 0.4rem; }
+      p { margin: 0.35rem 0; }
+      .muted { color: var(--muted); }
+      button, select, textarea, input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 1px solid var(--line);
+        background: var(--card);
+        border-radius: 0.7rem;
+        padding: 0.7rem 0.9rem;
+        min-height: 2.75rem;
+      }
+      button.primary { background: var(--accent); color: #f7f3ea; border-color: transparent; }
+      button:disabled { opacity: 0.55; }
+      .card {
+        background: var(--card);
+        border-radius: 1rem;
+        padding: 0.9rem 1rem;
+        box-shadow: inset 0 0 0 1px var(--line);
+        margin: 0.7rem 0;
+      }
+      .topic, .reply { width: 100%; text-align: left; display: block; }
+      textarea, input[type="text"], select {
+        width: 100%;
+        border: 1px solid var(--line);
+        background: transparent;
+        border-radius: 0.7rem;
+        padding: 0.7rem;
+      }
+      textarea { min-height: 6.5rem; resize: vertical; }
+      label { display: block; margin: 0.8rem 0 0.3rem; }
+      .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.8rem; }
+      .error { color: #7a3030; }
+      .back { background: transparent; padding-left: 0; border: 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="muted">ForumerMobile</p>
+      <h1>The public forum</h1>
+      <p id="status" class="muted" role="status">Connecting to logos.dev from this phone…</p>
+      <section id="list"></section>
+      <section id="thread" hidden></section>
+    </main>
+    <script>
+      const KEY = "forumer-persona-v1";
+      const list = document.querySelector("#list");
+      const thread = document.querySelector("#thread");
+      const status = document.querySelector("#status");
+      let feed = null;
+      let openId = null;
+
+      function hex(bytes) {
+        return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+      function profile() {
+        const saved = localStorage.getItem(KEY);
+        if (saved) {
+          try {
+            const parsed = JSON.parse(saved);
+            if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) return parsed;
+          } catch {}
+        }
+        const seed = new Uint8Array(32);
+        crypto.getRandomValues(seed);
+        const next = { seed: hex(seed), disclosure: "persona", alias: "" };
+        localStorage.setItem(KEY, JSON.stringify(next));
+        return next;
+      }
+      function save(next) {
+        localStorage.setItem(KEY, JSON.stringify(next));
+      }
+      const accessToken = document.querySelector('meta[name="forumer-token"]').content;
+      function api(url, options) {
+        const headers = new Headers(options && options.headers);
+        headers.set("x-forumer-token", accessToken);
+        return fetch(url, Object.assign({}, options, { headers }));
+      }
+      async function getJson(url) {
+        const response = await api(url);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "The phone could not finish that.");
+        return data;
+      }
+      function repliesFor(id) {
+        return (feed?.replies || []).filter((reply) => reply.root === id || reply.parent === id);
+      }
+      function renderList() {
+        thread.hidden = true;
+        list.hidden = false;
+        const topics = feed?.topics || [];
+        list.innerHTML = "";
+        if (!topics.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = feed?.error || "No topics from the last day yet.";
+          list.appendChild(empty);
+          return;
+        }
+        for (const topic of topics) {
+          const button = document.createElement("button");
+          button.className = "card topic";
+          button.innerHTML = `<h2></h2><p class="muted"></p>`;
+          button.querySelector("h2").textContent = topic.title || "Untitled";
+          button.querySelector("p").textContent = topic.author || "";
+          button.addEventListener("click", () => openTopic(topic.id));
+          list.appendChild(button);
+        }
+      }
+      function openTopic(id) {
+        openId = id;
+        const topic = (feed?.topics || []).find((item) => item.id === id);
+        if (!topic) return;
+        list.hidden = true;
+        thread.hidden = false;
+        const signing = profile();
+        thread.innerHTML = "";
+        const back = document.createElement("button");
+        back.className = "back";
+        back.textContent = "All topics";
+        back.addEventListener("click", () => {
+          openId = null;
+          renderList();
+        });
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `<h2></h2><p></p><p class="muted"></p>`;
+        card.querySelector("h2").textContent = topic.title || "Untitled";
+        card.querySelector("p").textContent = topic.body || "";
+        card.querySelector(".muted").textContent = topic.author || "";
+        thread.append(back, card);
+        for (const reply of repliesFor(id)) {
+          const item = document.createElement("article");
+          item.className = "card";
+          item.innerHTML = `<p></p><p class="muted"></p>`;
+          item.querySelector("p").textContent = reply.body;
+          item.querySelector(".muted").textContent = reply.author || "";
+          thread.appendChild(item);
+        }
+        const form = document.createElement("form");
+        form.className = "card";
+        form.innerHTML = `
+          <label for="body">Comment</label>
+          <textarea id="body" required></textarea>
+          <label for="as">Sign as</label>
+          <select id="as">
+            <option value="persona">Persona</option>
+            <option value="alias">A name</option>
+            <option value="anonymous">Anonymous</option>
+          </select>
+          <label for="alias">Name</label>
+          <input id="alias" type="text" maxlength="32" />
+          <p class="error" id="form-error"></p>
+          <div class="row"><button class="primary" type="submit">Send</button></div>
+        `;
+        form.querySelector("#as").value = signing.disclosure || "persona";
+        form.querySelector("#alias").value = signing.alias || "";
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const error = form.querySelector("#form-error");
+          const button = form.querySelector("button");
+          const current = profile();
+          const disclosure = form.querySelector("#as").value;
+          const alias = form.querySelector("#alias").value;
+          save({ ...current, disclosure, alias });
+          error.textContent = "";
+          button.disabled = true;
+          button.textContent = "Sending…";
+          try {
+            await api("/api/reply", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                body: form.querySelector("#body").value,
+                root: topic.id,
+                parent: topic.id,
+                seed: current.seed,
+                disclosure,
+                alias,
+              }),
+            }).then(async (response) => {
+              const data = await response.json().catch(() => ({}));
+              if (!response.ok) throw new Error(data.error || "logos.dev did not take the comment.");
+            });
+            await load(true);
+            openTopic(id);
+          } catch (err) {
+            error.textContent = err instanceof Error ? err.message : "The comment was not sent.";
+            button.disabled = false;
+            button.textContent = "Send";
+          }
+        });
+        thread.appendChild(form);
+      }
+      async function load(force) {
+        const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
+        status.textContent = state.state === "ready"
+          ? "This phone can read the public forum and send comments."
+          : state.state === "limited"
+            ? "This phone has a partial connection to logos.dev."
+            : (state.detail || "Connecting to logos.dev from this phone…");
+        feed = await getJson(force ? "/api/feed?force=1" : "/api/feed");
+        if (feed.error) status.textContent = feed.error;
+        if (openId) openTopic(openId);
+        else renderList();
+      }
+      load(false).catch((error) => {
+        status.textContent = error instanceof Error ? error.message : "Could not reach logos.dev.";
+      });
+    </script>
+  </body>
+</html>

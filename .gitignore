@@ -43,6 +43,17 @@ next-env.d.ts
 # room relay state
 /data
 
+# Android build output and the Node runtime downloaded by android/build-apk.sh
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/app/libnode/
+/android/app/src/main/assets/nodejs-project/main.js
+/android/local.properties
+/android/release.keystore
+/android/keystore.properties
+
 # Phone link written by npm run dev
 /.phone-origin
 /public/phone.json
