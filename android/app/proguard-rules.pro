@@ -1,0 +1,3 @@
+-keep class dev.logos.forumermobile.NodeRuntime { *; }
+-keep class dev.logos.forumermobile.MainActivity { *; }
+-keep class dev.logos.forumermobile.NodeService { *; }

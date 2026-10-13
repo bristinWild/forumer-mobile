@@ -53,6 +53,7 @@ next-env.d.ts
 /android/local.properties
 /android/release.keystore
 /android/keystore.properties
+/android/ForumerMobile.apk
 
 # Phone link written by npm run dev
 /.phone-origin

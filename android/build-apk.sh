@@ -37,6 +37,7 @@ if [[ ! -f "$libnode/bin/arm64-v8a/libnode.so" || ! -f "$libnode/include/node/no
 fi
 
 node "$root/android/bundle.mjs"
+python3 "$root/android/align-elf.py" "$libnode/bin/arm64-v8a/libnode.so"
 
 if [[ ! -x "$HOME/gradle/bin/gradle" ]]; then
   tmp="$(mktemp -d)"

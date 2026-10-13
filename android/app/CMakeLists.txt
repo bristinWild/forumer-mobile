@@ -10,4 +10,5 @@ set_target_properties(libnode PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/l
 
 find_library(log-lib log)
 
+target_link_options(native-lib PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 target_link_libraries(native-lib libnode ${log-lib})

@@ -34,11 +34,9 @@ npm run lint
 
 ## Phone-only Android app
 
-The browser on a phone cannot open the TCP connection logos.dev expects. The Android app runs that connection inside the phone, so no laptop has to stay open.
+The browser on a phone cannot open the TCP connection logos.dev expects. The Android app runs that connection inside the phone, so no laptop has to stay open. If the connection cannot start, the screen stays open and says why.
 
-The install file is [android/ForumerMobile.apk](android/ForumerMobile.apk), about 17 MB. Stop the older 54 MB download if it is still on screen. Copy this file to the Xiaomi and open it. Android will ask you to allow install from that app. Leave ForumerMobile open, or leave its notification up, while you read and send. The signing key stays on the phone and is not included in backups.
-
-To build that file again:
+Build the install file in Terminal, then copy `android/ForumerMobile.apk` to the Xiaomi and open it. Android will ask you to allow install from that app. Leave ForumerMobile open, or leave its notification up, while you read and send. The signing key stays on the phone and is left out of backups.
 
 ```bash
 npm install
