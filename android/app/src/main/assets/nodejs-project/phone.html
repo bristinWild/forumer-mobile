@@ -102,10 +102,16 @@
       input:focus, textarea:focus { border-color: var(--accent); }
       .error { color: var(--failed); }
       .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 15; }
-      .menu {
-        display: none; position: fixed; z-index: 12; top: 12px; left: 12px; width: 44px; height: 44px; padding: 0;
-        background: var(--surface); border: 1px solid var(--border-strong);
+      .topbar {
+        display: none; position: sticky; top: 0; z-index: 12; align-items: center; gap: 4px;
+        height: 56px; padding: 0 16px 0 4px; background: var(--bg); border-bottom: 1px solid var(--border);
       }
+      .topbar strong { font-size: 18px; font-weight: 600; letter-spacing: -0.2px; }
+      .menu {
+        display: none; width: 44px; height: 44px; padding: 0; background: transparent; border: 0;
+        flex-direction: column; justify-content: center; align-items: center; gap: 5px;
+      }
+      .menu span { display: block; width: 18px; height: 2px; background: var(--text); border-radius: 1px; }
       .soon { color: var(--text2); max-width: 36rem; }
       @media (min-width: 960px) {
         .page { padding: 56px 64px 64px; }
@@ -114,18 +120,22 @@
         .feeds { grid-template-columns: 1fr 1fr; column-gap: 48px; }
       }
       @media (max-width: 859px) {
-        .menu { display: grid; place-items: center; }
-        aside { position: fixed; z-index: 20; transform: translateX(-105%); transition: transform 0.16s ease; }
+        .topbar, .menu { display: flex; }
+        .menu { place-items: center; }
+        aside { position: fixed; z-index: 20; top: 0; bottom: 0; transform: translateX(-105%); transition: transform 0.16s ease; padding-top: 8px; }
         aside.open { transform: none; }
-        .page { padding-top: 68px; }
+        .page { padding-top: 20px; }
       }
     </style>
   </head>
   <body>
-    <button class="menu" id="menu" type="button" aria-label="Menu">≡</button>
+    <header class="topbar">
+      <button class="menu" id="menu" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
+      <strong>forumer</strong>
+    </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><strong>forumer</strong><span class="ver">v0.10.0</span></div>
+        <div class="word"><strong>forumer</strong><span class="ver">v0.11.0</span></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
@@ -247,11 +257,8 @@
         const topics = (feed && feed.topics) || [];
         if (feed && feed.error) return feed.error;
         if (!feed) return "starting…";
-        if (topics.length === 0 && feed.syncing) return "connected · asking the store";
-        if (topics.length === 0 && archive && archive.error) return "connected · " + archive.error;
-        if (topics.length === 0 && archive && archive.messages) return "connected · store had " + archive.messages + " messages, no topics";
-        if (topics.length === 0) return "connected · no topics yet";
-        return "connected · " + topics.length + (topics.length === 1 ? " topic" : " topics");
+        if (topics.length === 0 && archive && archive.error) return archive.error;
+        return "connected";
       }
       function paintChrome() {
         conn.textContent = connectionText();
@@ -361,10 +368,9 @@
         const rows = allTopics();
         const watch = followed();
         const followedRows = rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name)));
-        const asking = rows.length === 0 && (!feed || feed.syncing);
         const feeds = el("div", "feeds");
         const blocked = feed && feed.error ? feed.error : "";
-        feeds.append(column("all domains", "newest first", rows, blocked ? blocked : asking ? "asking the store for topics." : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
+        feeds.append(column("all domains", "newest first", rows, blocked ? blocked : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
         feeds.append(column("followed", watch.length ? "#" + watch.join(" #") : "", followedRows, watch.length ? "nothing new in the domains you follow." : "pick a #domain above and choose “follow” to collect it here."));
         page.append(feeds);
       }
@@ -477,7 +483,7 @@
       async function sendMessage(path, extra, button, error, done) {
         const current = profile();
         button.disabled = true;
-        button.textContent = current.disclosure === "anonymous" ? "stamping…" : "signing…";
+        button.textContent = "signing…";
         error.textContent = "";
         try {
           const data = await getJson(path, { method: "POST", body: JSON.stringify({ ...extra, seed: current.seed, disclosure: current.disclosure, alias: current.alias, showFingerprint: current.showFingerprint }) });
@@ -508,13 +514,13 @@
           const mine = new Set(mineTopics().map((topic) => topic.id));
           const rows = ((feed && feed.replies) || []).filter((reply) => mine.has(reply.root));
           const box = el("div");
-          if (!rows.length) box.append(el("p", "empty", "Replies to your topics show up here."));
+          if (!rows.length) box.append(el("p", "empty", "nothing yet. when someone answers you, or replies in a thread you started or joined, it shows up here, even for posts you made anonymously."));
           for (const reply of rows) box.append(el("p", "body", reply.body || ""), el("p", "meta", (reply.author || "") + " · " + ago(reply.timestampMs)));
           paintSimple("replies", box);
         } else if (screen === "missed") {
           const box = el("div");
-          box.append(el("p", "soon", "Topics you have not seen yet are asked for from the store, then from peers. Nothing here is addressed to you."));
-          const button = el("button", "primary", "catch up now");
+          box.append(el("p", "soon", "nothing waiting. posts that can't reach the network stay here and are retried automatically: after 15 s, 30 s, 1 min, 2 min, 4 min, then every 5 min."));
+          const button = el("button", "primary", "retry all");
           button.type = "button";
           button.addEventListener("click", () => load(true));
           box.append(button);
@@ -522,10 +528,16 @@
         } else if (screen === "mine") {
           const rows = mineTopics();
           const box = el("div");
-          if (!rows.length) box.append(el("p", "empty", "Topics you post from this phone show up here."));
+          if (!rows.length) box.append(el("p", "empty", "nothing yet. your topics and replies will collect here."));
           for (const topic of rows) box.append(topicButton(topic));
           paintSimple("my posts", box);
-        } else if (screen === "chats") paintSimple("chats", el("p", "soon", "Chats are not on the phone yet."));
+        } else if (screen === "chats") {
+          const box = el("div");
+          box.append(el("p", "sub", "private messages between personas, end-to-end encrypted. coming in a later version."));
+          box.append(el("p", "", "how it will work"));
+          box.append(el("p", "soon", "open someone's persona from a post and start a chat. messages go only to that persona, are encrypted on your device, and never reveal your other personas. there are no group chats."));
+          paintSimple("chats", box);
+        }
         else if (screen === "profile") paintProfile();
         else if (screen === "settings") paintSettings();
         else if (screen === "backup") paintBackup();
@@ -534,16 +546,16 @@
       function paintProfile() {
         const signing = profile();
         const box = el("div");
-        box.append(el("p", "sub", me.persona ? "This phone's persona is " + me.persona + "." : "This phone keeps its own persona."));
+        box.append(el("p", "sub", "a persona is a key made from your identity. anyone can check a post was signed by it; nobody can tell two of your personas belong to the same person."));
         const choices = el("div", "chips");
         for (const option of ["persona", "alias", "anonymous"]) choices.append(chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); }));
         const alias = el("input");
         alias.type = "text";
         alias.maxLength = 32;
         alias.value = signing.alias || "";
-        alias.placeholder = "Ada";
+        alias.placeholder = "e.g. night owl";
         alias.addEventListener("change", () => save({ ...profile(), alias: alias.value }));
-        box.append(choices, el("label", "", "alias"), alias, el("p", "meta", hint(signing)));
+        box.append(el("p", "", "post as, by default"), el("p", "meta", "you can still change it on each post"), choices, el("p", "", "alias"), el("p", "meta", "a display name, shown next to the persona"), alias);
         paintSimple("profile", box);
       }
       function paintSettings() {
@@ -556,8 +568,8 @@
       }
       function paintBackup() {
         const box = el("div");
-        box.append(el("p", "soon", "The signing key stays on this phone. Copy it only if you want another device to be the same persona."));
-        const reveal = el("button", "ghost", "show key");
+        box.append(el("p", "soon", "anyone who sees it can post as you, so check nobody is looking."));
+        const reveal = el("button", "ghost", "show phrase");
         reveal.type = "button";
         const shown = el("p", "meta", "");
         reveal.addEventListener("click", () => { shown.textContent = profile().seed; });

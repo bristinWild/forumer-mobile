@@ -16,7 +16,7 @@
             android:layout_height="wrap_content"
             android:padding="24dp"
             android:text="Starting the logos.dev connection on this phone."
-            android:textColor="#1c1915"
+            android:textColor="#e8eaf4"
             android:textSize="18sp" />
     </ScrollView>
 </FrameLayout>
