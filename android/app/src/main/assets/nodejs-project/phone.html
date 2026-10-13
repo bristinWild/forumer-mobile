@@ -102,6 +102,9 @@
       input:focus, textarea:focus { border-color: var(--accent); }
       .error { color: var(--failed); }
       .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 15; }
+      .drawer-scrim { display: none; position: fixed; inset: 0; background: var(--scrim); z-index: 19; }
+      .drawer-scrim.open { display: block; }
+      .close-drawer { display: none; margin-left: auto; width: 40px; height: 40px; padding: 0; font-size: 22px; color: var(--text2); }
       .topbar {
         display: none; position: sticky; top: 0; z-index: 12; align-items: center; gap: 4px;
         height: 56px; padding: 0 16px 0 4px; background: var(--bg); border-bottom: 1px solid var(--border);
@@ -121,6 +124,8 @@
       }
       @media (max-width: 859px) {
         .topbar, .menu { display: flex; }
+        .close-drawer { display: block; }
+        .word { align-items: center; padding-top: 10px; }
         .menu { place-items: center; }
         aside { position: fixed; z-index: 20; top: 0; bottom: 0; transform: translateX(-105%); transition: transform 0.16s ease; padding-top: 8px; }
         aside.open { transform: none; }
@@ -135,7 +140,7 @@
     </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><strong>forumer</strong><span class="ver">v0.11.0</span></div>
+        <div class="word"><strong>forumer</strong><span class="ver">v0.12.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
@@ -147,6 +152,7 @@
       </aside>
       <main><div class="page" id="page"></div></main>
     </div>
+    <div class="drawer-scrim" id="drawer-scrim"></div>
     <script>
       const KEY = "forumer-persona-v1";
       const FOLLOW_KEY = "forumer-followed-v1";
@@ -159,6 +165,9 @@
       const dot = document.querySelector("#dot");
       const nav = document.querySelector("#nav");
       const accessToken = document.querySelector('meta[name="forumer-token"]').content;
+      const drawerScrim = document.querySelector("#drawer-scrim");
+      function openDrawer() { sidebar.classList.add("open"); drawerScrim.classList.add("open"); }
+      function closeDrawer() { sidebar.classList.remove("open"); drawerScrim.classList.remove("open"); }
       let feed = null;
       let screen = "home";
       let openId = null;
@@ -293,8 +302,7 @@
           if (id.startsWith("domain:")) { domain = id.slice(7); screen = "home"; }
           else { screen = id; if (id === "home") openId = null; }
           composer = false;
-          sidebar.classList.remove("open");
-          document.querySelector(".scrim")?.remove();
+          closeDrawer();
           paint();
         });
         return button;
@@ -604,13 +612,16 @@
       }
       search.addEventListener("input", () => { query = search.value; screen = "home"; paint(); });
       document.querySelector("#menu").addEventListener("click", () => {
-        sidebar.classList.toggle("open");
-        document.querySelector(".scrim")?.remove();
-        if (sidebar.classList.contains("open")) {
-          const scrim = el("div", "scrim");
-          scrim.addEventListener("click", () => { sidebar.classList.remove("open"); scrim.remove(); });
-          document.body.append(scrim);
-        }
+        if (sidebar.classList.contains("open")) closeDrawer();
+        else openDrawer();
+      });
+      document.querySelector("#close-drawer").addEventListener("click", closeDrawer);
+      drawerScrim.addEventListener("click", closeDrawer);
+      let swipeX = null;
+      sidebar.addEventListener("touchstart", (event) => { swipeX = event.touches[0].clientX; }, { passive: true });
+      sidebar.addEventListener("touchend", (event) => {
+        if (swipeX !== null && swipeX - event.changedTouches[0].clientX > 60) closeDrawer();
+        swipeX = null;
       });
       document.querySelector("#theme").addEventListener("click", () => {
         const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
