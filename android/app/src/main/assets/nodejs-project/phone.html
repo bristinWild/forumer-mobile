@@ -102,7 +102,7 @@
       function explain(message) {
         if (!message) return "Connecting to logos.dev from this phone…";
         if (/failed to fetch|fetch failed|failed to connect|connection refused/i.test(message)) return "This phone could not open its logos.dev connection.";
-        return message;
+        return String(message).replace(/this computer/g, "this phone");
       }
       function api(url, options) {
         const method = (options && options.method) || "GET";

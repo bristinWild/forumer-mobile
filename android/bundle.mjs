@@ -16,6 +16,28 @@ await build({
   format: "cjs",
   banner: {
     js: `(() => {
+  if (typeof globalThis.Event !== "function") {
+    globalThis.Event = class Event {
+      constructor(type, init) {
+        this.type = String(type);
+        this.bubbles = !!(init && init.bubbles);
+        this.cancelable = !!(init && init.cancelable);
+        this.defaultPrevented = false;
+        this.detail = init && init.detail;
+      }
+      preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
+      stopPropagation() {}
+      stopImmediatePropagation() {}
+    };
+  }
+  if (typeof globalThis.CustomEvent !== "function") {
+    globalThis.CustomEvent = class CustomEvent extends globalThis.Event {
+      constructor(type, init) {
+        super(type, init);
+        this.detail = init && init.detail;
+      }
+    };
+  }
   const fs = require("node:fs");
   const path = require("node:path");
   const os = require("node:os");

@@ -234,8 +234,8 @@ export async function getFeed(force = false): Promise<FeedResponse> {
       error instanceof ForumerError
         ? error.message
         : error instanceof Error && error.message
-          ? `Could not reach a logos.dev store node from this computer. ${error.message}`
-          : "Could not reach a logos.dev store node from this computer.";
+          ? `Could not reach a logos.dev store node. ${error.message}`
+          : "Could not reach a logos.dev store node.";
     const feed = toFeed([], nowMs, message);
     cache = { at: nowMs, feed, posts: [] };
     return feed;
