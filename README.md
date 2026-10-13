@@ -36,6 +36,12 @@ Open [Forumer Relay](http://127.0.0.1:43123/relay) on the laptop. It shows the p
 - **Everything from the network is checked.** Posts are verified (signature, proof of work, timestamp, size) before they are shown.
 - **Not hidden:** posts are public, and logos.dev peers can see this phone's IP address.
 
+## Decentralized and private, with limits
+
+- **No server of ours.** There is no account, email, analytics, or backend. The phone talks straight to the logos.dev Waku network, and anyone can run Forumer against the same topic.
+- **Light client.** The phone does not relay for others; it uses logos.dev service nodes for history (store), sending (light push), and live updates (filter). Those nodes cannot forge or edit posts, since every post is signed, but they could drop posts or log IP addresses.
+- **Three ways to sign.** A persona keeps one key, so its posts are linkable. An alias is a persona with a display name. Anonymous uses a fresh key for every post.
+
 ## Development
 
 ```bash
@@ -53,3 +59,7 @@ node android/bundle.mjs   # rebuild the phone bundle only
 | `android/app/src/main/assets/nodejs-project/phone.html` | The phone UI |
 | `android/app/src/main/java/…` | Android shell: starts Node, hosts the WebView |
 | `src/app`, `src/components` | Laptop relay and browser phone page |
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Third-party parts (Forumer logo, fonts, runtime) are listed in [NOTICE](NOTICE).
