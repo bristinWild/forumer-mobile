@@ -38,7 +38,7 @@ public class NodeService extends Service {
             channel.setDescription("Keeps the phone connected to logos.dev.");
             manager.createNotificationChannel(channel);
             Notification notification = new Notification.Builder(this, CHANNEL)
-                    .setContentTitle("ForumerMobile")
+                    .setContentTitle("Logos Forumer")
                     .setContentText("Keeping the logos.dev connection open on this phone.")
                     .setSmallIcon(android.R.drawable.stat_notify_sync)
                     .setOngoing(true)

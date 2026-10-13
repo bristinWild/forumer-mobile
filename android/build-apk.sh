@@ -55,7 +55,7 @@ keystore="$root/android/release.keystore"
 if [[ ! -f "$keystore" || ! -f "$props" ]]; then
   pass="$(openssl rand -base64 24 | tr -d '\n')"
   keytool -genkeypair -keystore "$keystore" -alias forumer -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass "$pass" -keypass "$pass" -dname "CN=ForumerMobile, O=Forumer, C=US"
+    -storepass "$pass" -keypass "$pass" -dname "CN=Logos Forumer, O=Forumer, C=US"
   cat > "$props" <<EOF
 storeFile=$keystore
 storePassword=$pass
@@ -65,5 +65,5 @@ EOF
 fi
 
 "$HOME/gradle/bin/gradle" assembleRelease
-cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$root/android/ForumerMobile.apk"
-echo "APK: $root/android/ForumerMobile.apk"
+cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$root/android/LogosForumer.apk"
+echo "APK: $root/android/LogosForumer.apk"

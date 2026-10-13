@@ -16,7 +16,7 @@ const port = 17331;
 const token = process.argv[2] ?? "";
 const htmlPath = join(dirname(process.argv[1] ?? "."), "phone.html");
 const tokenReady = /^[0-9a-f]{64}$/.test(token);
-if (!tokenReady) console.error("ForumerMobile refused to start without a local access token.");
+if (!tokenReady) console.error("Logos Forumer refused to start without a local access token.");
 
 function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
@@ -65,6 +65,16 @@ function authorized(request: IncomingMessage): boolean {
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (request.method === "GET" && url.pathname === "/logo.png") {
+    try {
+      const logo = readFileSync(join(dirname(process.argv[1] ?? "."), "logo.png"));
+      response.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=86400" });
+      response.end(logo);
+    } catch {
+      send(response, 404, { error: "Not found." });
+    }
+    return;
+  }
   if (request.method === "GET" && url.pathname.startsWith("/fonts/")) {
     const name = url.pathname.slice("/fonts/".length);
     if (!/^[A-Za-z0-9.-]+$/.test(name)) {
@@ -191,6 +201,6 @@ server.on("error", (error) => {
   console.error(error);
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log(`ForumerMobile listening on ${port}`);
+  console.log(`Logos Forumer listening on ${port}`);
   void startForumSync();
 });

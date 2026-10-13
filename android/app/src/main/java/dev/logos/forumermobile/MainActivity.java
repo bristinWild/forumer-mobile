@@ -110,7 +110,7 @@ public class MainActivity extends ComponentActivity {
             }
             showStatus(waitingMessage(readText(log)));
         } catch (Throwable error) {
-            showStatus("This phone could not prepare ForumerMobile.\n\n" + error);
+            showStatus("This phone could not prepare Logos Forumer.\n\n" + error);
         }
     }
 
@@ -122,7 +122,7 @@ public class MainActivity extends ComponentActivity {
             try {
                 web = new WebView(this);
             } catch (Throwable error) {
-                showStatus("Enable Android System WebView, then open ForumerMobile again.\n\n" + error);
+                showStatus("Enable Android System WebView, then open Logos Forumer again.\n\n" + error);
                 return;
             }
             WebSettings settings = web.getSettings();

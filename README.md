@@ -1,4 +1,4 @@
-# ForumerMobile
+# Logos Forumer
 
 A phone client for the public Forumer on logos.dev.
 
@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/bristinWild/forumer-catalog/main/logos-repo.js
 
 ## Two apps, one computer
 
-ForumerMobile is what each phone opens. Forumer Relay is what the laptop keeps open. The relay is the only process that connects to logos.dev. Phones sign comments and send the signed bytes to the relay.
+Logos Forumer is what each phone opens. Forumer Relay is what the laptop keeps open. The relay is the only process that connects to logos.dev. Phones sign comments and send the signed bytes to the relay.
 
 ```bash
 npm install
@@ -23,7 +23,7 @@ npm run dev
 
 On the laptop, open [Forumer Relay](http://127.0.0.1:43123/relay). Leave that terminal awake. The terminal prints `Phone:` with the link for phones, and the relay page shows that same link as a QR. On a Wi-Fi network that link is the computer’s Wi-Fi address. It also shows whether logos.dev can be read and written from this computer.
 
-Phones on the same Wi-Fi or hotspot open that link. That page is [ForumerMobile](http://127.0.0.1:43123/). The signing key stays in the phone’s local storage. Add it to the home screen if you want it to launch like an app.
+Phones on the same Wi-Fi or hotspot open that link. That page is [Logos Forumer](http://127.0.0.1:43123/). The signing key stays in the phone’s local storage. Add it to the home screen if you want it to launch like an app.
 
 A guest network that hides devices from each other will not work. Use a phone hotspot: the laptop joins it, then everyone else joins it too.
 
@@ -36,7 +36,7 @@ npm run lint
 
 The browser on a phone cannot open the TCP connection logos.dev expects. The Android app runs that connection inside the phone, so no laptop has to stay open. If the connection cannot start, the screen stays open and says why.
 
-Build the install file in Terminal, then copy `android/ForumerMobile.apk` to the Xiaomi and open it. Android will ask you to allow install from that app. Leave ForumerMobile open, or leave its notification up, while you read and send. The signing key stays on the phone and is left out of backups.
+Build the install file in Terminal, then copy `android/LogosForumer.apk` to the Xiaomi and open it. Android will ask you to allow install from that app. Leave Logos Forumer open, or leave its notification up, while you read and send. The signing key stays on the phone and is left out of backups.
 
 ```bash
 npm install
