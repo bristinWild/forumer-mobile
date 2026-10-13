@@ -86,14 +86,23 @@ export type FeedReply = {
   timestampMs: number;
 };
 
+export type StoreArchive = {
+  state: "asking" | "done" | "empty" | "unreachable";
+  messages: number;
+  posts: number;
+  peer: string;
+  error?: string;
+};
+
 export type FeedResponse = {
   status: "ok" | "empty" | "unreachable";
   error?: string;
   syncing?: boolean;
+  archive?: StoreArchive;
   fetchedAt: number;
   topics: FeedTopic[];
   replies: FeedReply[];
-}
+};
 
 export type SignedReply = {
   id: string;

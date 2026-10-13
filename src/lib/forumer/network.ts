@@ -18,6 +18,7 @@ import {
   SHARD_ID,
   type FeedResponse,
   type ForumerPost,
+  type StoreArchive,
   assertFresh,
   base64ToBytes,
   authorDisplay,
@@ -56,8 +57,7 @@ const HISTORY_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
 const SHORT_ID_LENGTH = 16;
 const MAX_DIGEST_IDS = 512;
 const MAX_ANSWER = 24;
-const DIAL_TIMEOUT_MS = 12_000;
-const STORE_BUDGET_MS = 10_000;
+const DIAL_TIMEOUT_MS = 12_000
 
 const routingInfo = {
   clusterId: CLUSTER_ID,
@@ -77,6 +77,9 @@ let lastRangeSendMs = 0;
 let historyFloor = 0;
 let historyTarget = 0;
 let syncingUntil = 0;
+let archiveAttempts = 0;
+let querying = false;
+let archive: StoreArchive = { state: "asking", messages: 0, posts: 0, peer: "" };
 const personaHits = new Map<string, number[]>();
 
 function personaAllowed(author: string): boolean {
@@ -100,6 +103,7 @@ async function boot(): Promise<LightNode> {
   const node = await createLightNode({
     defaultBootstrap: false,
     bootstrapPeers: storePeers(),
+    store: { peers: storePeers() },
     networkConfig: { clusterId: CLUSTER_ID, numShardsInCluster: 8 },
     discovery: { dns: false, peerExchange: false, peerCache: false },
     // js-waku's default node only speaks WebSocket. logos.dev store nodes are TCP.
@@ -313,22 +317,98 @@ async function sendRange(waku: LightNode) {
   await publishBytes(waku, utf8Json({ have: listed.map((post) => shortId(post.id)), since, t: "range", until, v: 1 }));
 }
 
-async function queryStore(waku: LightNode, nowMs: number) {
+function topicCount(): number {
+  let count = 0;
+  for (const post of held.values()) if (post.kind === "post") count += 1;
+  return count;
+}
+
+async function queryPeer(
+  waku: LightNode,
+  peerId: Awaited<ReturnType<LightNode["getConnectedPeers"]>>[number]["id"],
+  timeStart: Date | undefined,
+) {
   if (!waku.store) throw new ForumerError("The Forumer relay has no store client.", 503);
   const decoder = createDecoder(CONTENT_TOPIC, routing());
-  const deadline = Date.now() + STORE_BUDGET_MS;
+  const deadline = Date.now() + 8_000;
+  const before = held.size;
+  let messages = 0;
   let pages = 0;
-  for await (const batch of waku.store.queryGenerator([decoder], {
-    timeStart: new Date(nowMs - STORE_LOOKBACK_MS),
-    paginationForward: false,
-    paginationLimit: 100,
-  })) {
-    const messages = await Promise.all(batch);
-    for (const message of messages) {
-      if (message?.payload) acceptWire(message.payload, false);
+  const pagesPromise = (async () => {
+    try {
+      for await (const batch of waku.store!.queryGenerator([decoder], {
+        timeStart,
+        paginationForward: false,
+        paginationLimit: 100,
+        peerId,
+      })) {
+        const page = await Promise.all(batch);
+        for (const message of page) {
+          if (!message?.payload) continue;
+          messages += 1;
+          acceptWire(message.payload, false);
+        }
+        pages += 1;
+        if (pages >= 4 || Date.now() > deadline || held.size > before) break;
+      }
+    } catch (error) {
+      if (Date.now() >= deadline) return;
+      throw error;
     }
-    pages += 1;
-    if (pages >= 8 || Date.now() > deadline) break;
+  })();
+  await Promise.race([pagesPromise, new Promise((resolve) => setTimeout(resolve, 8_000))]);
+  return { messages, posts: held.size - before };
+}
+
+async function queryStore(waku: LightNode) {
+  if (querying) return;
+  querying = true;
+  archive = { ...archive, state: "asking", error: undefined };
+  let lastError = "";
+  let messages = 0;
+  try {
+    if (!waku.store) throw new ForumerError("The Forumer relay has no store client.", 503);
+    const peers = await waku.getConnectedPeers();
+    if (peers.length === 0) {
+      archive = { state: "unreachable", messages: 0, posts: held.size, peer: "", error: "No logos.dev peer is connected." };
+      return;
+    }
+    for (const peer of peers.slice(0, 4)) {
+      const label = peer.id.toString().slice(-8);
+      archive = { ...archive, state: "asking", peer: label };
+      try {
+        const timed = await queryPeer(waku, peer.id, new Date(Date.now() - STORE_LOOKBACK_MS));
+        messages += timed.messages;
+        archive = { ...archive, messages, posts: held.size };
+        if (timed.posts > 0) break;
+        if (timed.messages === 0) {
+          const open = await queryPeer(waku, peer.id, undefined);
+          messages += open.messages;
+          archive = { ...archive, messages, posts: held.size };
+          if (open.posts > 0) break;
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : "The store query failed.";
+      }
+    }
+    archive = {
+      state: topicCount() > 0 ? "done" : messages > 0 ? "empty" : "unreachable",
+      messages,
+      posts: held.size,
+      peer: archive.peer,
+      error: topicCount() > 0 ? undefined : lastError || undefined,
+    };
+  } catch (error) {
+    archive = {
+      state: "unreachable",
+      messages,
+      posts: held.size,
+      peer: archive.peer,
+      error: error instanceof Error ? error.message : "The store query failed.",
+    };
+  } finally {
+    querying = false;
+    archiveAttempts += 1;
   }
 }
 
@@ -352,11 +432,11 @@ function forumWork(waku: LightNode): Promise<void> {
     });
   }
   if (forumLoop) return forumLoop;
-  syncingUntil = Date.now() + 28_000;
+  syncingUntil = Date.now() + 90_000;
   historyFloor = Date.now() - LIVE_WINDOW_MS;
   forumLoop = (async () => {
     try {
-      await queryStore(waku, Date.now());
+      await queryStore(waku);
     } catch (error) {
       console.warn("forumer store query", error);
     } finally {
@@ -370,6 +450,7 @@ function forumWork(waku: LightNode): Promise<void> {
     const history = setInterval(() => {
       void sendRange(waku).catch(() => undefined);
       if (Date.now() - lastDigestMs > 60_000) void sendDigest(waku, "periodic").catch(() => undefined);
+      if (topicCount() === 0) void queryStore(waku).catch(() => undefined);
     }, 15_000);
     followUp.unref?.();
     history.unref?.();
@@ -401,7 +482,16 @@ function toFeed(posts: ForumerPost[], nowMs: number, error?: string): FeedRespon
     .slice(-800)
     .map(toFeedReply);
   const status = error && topics.length === 0 && replies.length === 0 ? "unreachable" : topics.length === 0 && replies.length === 0 ? "empty" : "ok";
-  return { status, error: status === "unreachable" ? error : undefined, syncing: Date.now() < syncingUntil, fetchedAt: nowMs, topics, replies };
+  const stillAsking = topics.length === 0 && (archive.state === "asking" || archiveAttempts < 2);
+  return {
+    status,
+    error: status === "unreachable" ? error : undefined,
+    syncing: stillAsking || Date.now() < syncingUntil,
+    archive,
+    fetchedAt: nowMs,
+    topics,
+    replies,
+  };
 }
 
 export async function getFeed(force = false): Promise<FeedResponse> {
@@ -410,7 +500,7 @@ export async function getFeed(force = false): Promise<FeedResponse> {
     const waku = await node();
     const work = forumWork(waku);
     if (force && nowMs - lastDigestMs > 5_000) void sendDigest(waku, "catch-up");
-    await Promise.race([storeLoaded ?? work, new Promise((resolve) => setTimeout(resolve, STORE_BUDGET_MS + 2_000))]);
+    await Promise.race([storeLoaded ?? work, new Promise((resolve) => setTimeout(resolve, 22_000))]);
     return toFeed([...held.values()], Date.now());
   } catch (error) {
     const message =

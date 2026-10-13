@@ -3,7 +3,7 @@ import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { bytesToBase64, ForumerError, fromHex, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
+import { bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
 import { getFeed, getRelayStatus, publishReply, publishTopic, startForumSync } from "@/lib/forumer/network";
 
 try {
@@ -64,6 +64,22 @@ function authorized(request: IncomingMessage): boolean {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (request.method === "GET" && url.pathname.startsWith("/fonts/")) {
+    const name = url.pathname.slice("/fonts/".length);
+    if (!/^[A-Za-z0-9.-]+$/.test(name)) {
+      send(response, 404, { error: "Not found." });
+      return;
+    }
+    try {
+      const font = readFileSync(join(dirname(process.argv[1] ?? "."), "fonts", name));
+      response.writeHead(200, { "content-type": "font/ttf", "cache-control": "public, max-age=86400" });
+      response.end(font);
+    } catch {
+      send(response, 404, { error: "Not found." });
+    }
+    return;
+  }
   if (request.method === "OPTIONS") {
     send(response, 204, "");
     return;
@@ -76,7 +92,6 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     send(response, 401, { error: "This phone did not authorize that request." });
     return;
   }
-  const url = new URL(request.url ?? "/", "http://127.0.0.1");
   if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/phone.html")) {
     const page = readFileSync(htmlPath, "utf8").replaceAll("__FORUMER_TOKEN__", token);
     send(response, 200, page, "text/html; charset=utf-8");
@@ -88,6 +103,20 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (request.method === "GET" && url.pathname === "/api/feed") {
     send(response, 200, await getFeed(url.searchParams.get("force") === "1"));
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/who") {
+    const parsed = JSON.parse(await readBody(request)) as { seed?: unknown; disclosure?: unknown; alias?: unknown; showFingerprint?: unknown };
+    if (typeof parsed.seed !== "string" || !/^[0-9a-f]{64}$/.test(parsed.seed)) {
+      throw new ForumerError("The signing key on this phone is missing.");
+    }
+    const disclosure = disclosureOf(parsed.disclosure);
+    const alias = typeof parsed.alias === "string" ? parsed.alias : "";
+    const showFingerprint = disclosure === "persona" ? true : disclosure === "alias" ? parsed.showFingerprint !== false : false;
+    const publicKey = publicKeyFromSeed(fromHex(parsed.seed));
+    const persona = fingerprint(publicKey);
+    const author = disclosure === "anonymous" ? "Anonymous" : disclosure === "alias" ? (showFingerprint ? `${alias} · ${persona}` : alias) : persona;
+    send(response, 200, { author, persona });
     return;
   }
   if (request.method === "POST" && (url.pathname === "/api/reply" || url.pathname === "/api/topic")) {

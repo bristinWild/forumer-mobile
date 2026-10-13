@@ -55,7 +55,7 @@ public final class LocalApi {
             }
             connection = (HttpURLConnection) new URL("http://127.0.0.1:17331" + path).openConnection();
             connection.setConnectTimeout(4_000);
-            connection.setReadTimeout(40_000);
+            connection.setReadTimeout(55_000);
             connection.setRequestMethod(verb);
             connection.setRequestProperty("X-Forumer-Token", token);
             connection.setRequestProperty("Accept", "application/json");

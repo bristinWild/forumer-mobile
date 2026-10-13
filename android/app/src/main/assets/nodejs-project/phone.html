@@ -1,108 +1,168 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
-    <title>Forumer</title>
+    <title>forumer</title>
     <style>
+      @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+      @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+      @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+      @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+      @font-face { font-family: "Share Tech Mono"; src: url("/fonts/ShareTechMono-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
       :root {
+        --bg: #08080e; --sidebar: #0b0a13; --surface: #0e0d18; --field: #12111e; --raised: #17162a; --active: #1a1930; --hover: #141324;
+        --border: #1f1d33; --border-soft: #171628; --border-strong: #2c2a47;
+        --text: #e8eaf4; --text-body: #cdd0de; --text2: #a2a5bd; --text3: #8487a1;
+        --accent: #2be4d3; --inverse-text: #05060b; --live: #3cf0a0; --sending: #ffc24b; --failed: #ff5470; --scrim: rgba(5, 4, 10, 0.72);
+        color-scheme: dark;
+      }
+      [data-theme="light"] {
+        --bg: #f6f7fb; --sidebar: #eef0f6; --surface: #ffffff; --field: #ffffff; --raised: #e8eaf3; --active: #e3e6f1; --hover: #eceef6;
+        --border: #dcdfeb; --border-soft: #e8eaf2; --border-strong: #c7cbdb;
+        --text: #0b0c14; --text-body: #262838; --text2: #4c4f66; --text3: #62657d;
+        --accent: #00807a; --inverse-text: #ffffff; --live: #0f7a4a; --sending: #a35a00; --failed: #c0233f; --scrim: rgba(11, 12, 20, 0.4);
         color-scheme: light;
-        --paper: #f4f1ea;
-        --ink: #1c2430;
-        --muted: #5c6570;
-        --card: #fffdf8;
-        --line: rgba(28, 36, 48, 0.12);
-        --accent: #1f3d5c;
       }
       * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        background: var(--paper);
-        color: var(--ink);
-        font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+      body { font: 15px/1.45 "Chakra Petch", sans-serif; }
+      button, input, textarea { font: inherit; color: inherit; }
+      button { border: 0; background: transparent; border-radius: 3px; min-height: 40px; padding: 0 12px; }
+      button.primary { background: var(--accent); color: var(--inverse-text); font-weight: 600; }
+      button.ghost { color: var(--text2); }
+      button:disabled { opacity: 0.45; }
+      .shell { min-height: 100vh; display: flex; }
+      aside {
+        width: 280px; flex: none; background: var(--sidebar); border-right: 1px solid var(--border);
+        display: flex; flex-direction: column; min-height: 100vh; position: sticky; top: 0; height: 100vh; overflow: auto;
       }
-      main { max-width: 42rem; margin: 0 auto; padding: 1.1rem 1rem 6rem; }
-      h1 { font-size: 2rem; line-height: 1.05; margin: 0.15rem 0 0.35rem; letter-spacing: -0.03em; }
-      h2 { font-size: 1.25rem; margin: 0 0 0.35rem; line-height: 1.25; }
-      p { margin: 0.3rem 0; }
-      .muted { color: var(--muted); }
-      .kicker { margin: 0; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: lowercase; }
-      button, select, textarea, input { font: inherit; color: inherit; }
-      button {
-        border: 1px solid var(--line);
-        background: var(--card);
-        border-radius: 999px;
-        padding: 0.55rem 0.9rem;
-        min-height: 2.75rem;
+      .word { display: flex; align-items: baseline; gap: 8px; padding: 18px 20px 0; }
+      .word strong { font-size: 18px; font-weight: 600; }
+      .ver { font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); }
+      .search {
+        margin: 22px 14px 0; height: 44px; display: flex; align-items: center; gap: 10px;
+        background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 12px;
       }
-      button.primary { background: var(--accent); color: #f7f4ee; border-color: transparent; }
-      button.pressed { background: var(--accent); color: #f7f4ee; border-color: transparent; }
-      button:disabled { opacity: 0.55; }
-      .card {
-        background: var(--card);
-        border-radius: 1rem;
-        padding: 0.95rem 1rem;
-        box-shadow: inset 0 0 0 1px var(--line);
-        margin: 0.7rem 0;
+      .search:focus-within { border-color: var(--accent); }
+      .search input { flex: 1; border: 0; background: transparent; outline: none; min-width: 0; }
+      .conn { display: flex; gap: 8px; align-items: center; padding: 18px 22px 8px; color: var(--text3); font-family: "Share Tech Mono", monospace; font-size: 12px; }
+      .dot { width: 7px; height: 7px; border-radius: 4px; background: var(--sending); flex: none; }
+      .dot.live { background: var(--live); }
+      nav { padding: 8px 14px; }
+      .nav-label { margin: 16px 10px 6px; font-weight: 500; }
+      .nav {
+        width: 100%; text-align: left; color: var(--text2); display: flex; align-items: center; gap: 10px; padding: 0 10px;
       }
-      .topic { width: 100%; text-align: left; display: block; border-radius: 1rem; }
-      textarea, input[type="text"], input[type="search"], select {
-        width: 100%;
-        border: 1px solid var(--line);
-        background: transparent;
-        border-radius: 0.7rem;
-        padding: 0.7rem;
+      .nav.active { background: var(--active); color: var(--text); }
+      .nav small { margin-left: auto; font-family: "Share Tech Mono", monospace; color: var(--text3); }
+      .hint { margin: 0 10px 8px; color: var(--text3); font-size: 13px; }
+      .account {
+        margin-top: auto; margin: auto 14px 14px; min-height: 56px; display: flex; align-items: center; gap: 8px;
+        background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 8px;
       }
-      textarea { min-height: 6.5rem; resize: vertical; }
-      label { display: block; margin: 0.8rem 0 0.3rem; }
-      .row { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
-      .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.7rem 0; }
-      .error { color: #7a3030; }
-      .back { background: transparent; padding-left: 0; border: 0; }
-      .preview { white-space: pre-wrap; }
-      .nested { margin-left: 0.8rem; border-left: 2px solid var(--line); padding-left: 0.7rem; }
-      .bar {
-        position: sticky;
-        bottom: 0;
-        background: rgba(244, 241, 234, 0.94);
-        padding: 0.6rem 0 0.2rem;
+      .avatar { width: 32px; height: 32px; border-radius: 3px; background: var(--raised); border: 1px solid var(--border-strong); display: grid; place-items: center; font-weight: 600; }
+      .who { min-width: 0; flex: 1; }
+      .who b, .who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .who span { font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); font-weight: 400; }
+      main { flex: 1; min-width: 0; }
+      .page { padding: 28px 20px 88px; }
+      .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+      h1 { margin: 0; font-size: 40px; line-height: 1; letter-spacing: -0.9px; font-weight: 700; }
+      .sub { margin: 10px 0 0; color: var(--text2); font-size: 16px; max-width: 36rem; }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 8px; }
+      .chip { background: var(--raised); border: 1px solid var(--border-strong); border-radius: 3px; color: var(--text2); min-height: 32px; }
+      .chip.selected { background: var(--accent); color: var(--inverse-text); border-color: transparent; }
+      .filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: var(--text3); font-family: "Share Tech Mono", monospace; font-size: 12px; margin-bottom: 8px; }
+      .feeds { display: grid; grid-template-columns: 1fr; gap: 40px; }
+      .col-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+      .col-head b { font-weight: 600; }
+      .col-head span, .meta { font-family: "Share Tech Mono", monospace; font-size: 12px; color: var(--text3); }
+      .rule { height: 1px; background: var(--border); }
+      .empty { margin: 20px 0 0; color: var(--text3); }
+      .topic { width: 100%; text-align: left; padding: 16px 0; border-bottom: 1px solid var(--border-soft); border-radius: 4px; display: block; }
+      .topic h2 { margin: 0 0 6px; font-size: 17px; font-weight: 500; line-height: 1.15; }
+      .topic p { margin: 0; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .topic .meta { margin-top: 6px; }
+      .crumb { font-family: "Share Tech Mono", monospace; font-size: 13px; color: var(--text2); background: none; padding: 0; min-height: 0; }
+      .thread-title { margin: 14px 0; font-size: 32px; line-height: 1.05; letter-spacing: -0.6px; font-weight: 700; }
+      .body { white-space: pre-wrap; color: var(--text-body); font-size: 17px; line-height: 1.45; }
+      .reply { padding: 16px 0; border-bottom: 1px solid var(--border-soft); }
+      .nested { margin-left: 16px; border-left: 1px solid var(--border); padding-left: 12px; }
+      .composer, .sheet {
+        background: var(--surface); border: 1px solid var(--border-strong); border-radius: 4px; padding: 16px; margin-top: 16px;
+      }
+      .sheet { position: fixed; z-index: 30; left: 50%; top: 24px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); max-height: calc(100vh - 48px); overflow: auto; }
+      label { display: block; margin: 12px 0 6px; color: var(--text2); font-size: 13px; }
+      input[type="text"], input[type="search"], textarea {
+        width: 100%; background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 10px 12px; outline: none;
+      }
+      textarea { min-height: 120px; resize: vertical; }
+      input:focus, textarea:focus { border-color: var(--accent); }
+      .error { color: var(--failed); }
+      .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 15; }
+      .menu {
+        display: none; position: fixed; z-index: 12; top: 12px; left: 12px; width: 44px; height: 44px; padding: 0;
+        background: var(--surface); border: 1px solid var(--border-strong);
+      }
+      .soon { color: var(--text2); max-width: 36rem; }
+      @media (min-width: 960px) {
+        .page { padding: 56px 64px 64px; }
+        h1 { font-size: 44px; }
+        .thread-title { font-size: 38px; }
+        .feeds { grid-template-columns: 1fr 1fr; column-gap: 48px; }
+      }
+      @media (max-width: 859px) {
+        .menu { display: grid; place-items: center; }
+        aside { position: fixed; z-index: 20; transform: translateX(-105%); transition: transform 0.16s ease; }
+        aside.open { transform: none; }
+        .page { padding-top: 68px; }
       }
     </style>
   </head>
   <body>
-    <main>
-      <p class="kicker">Forumer</p>
-      <div class="row" style="justify-content: space-between; align-items: flex-end;">
-        <h1 id="title">home</h1>
-        <button class="primary" id="new-topic" type="button">new topic</button>
-      </div>
-      <p class="muted">the public forum. sign as a persona, an alias, or no one at all.</p>
-      <p id="status" class="muted" role="status">Connecting to logos.dev from this phone…</p>
-      <section id="home"></section>
-      <section id="thread" hidden></section>
-      <section id="compose" hidden></section>
-    </main>
+    <button class="menu" id="menu" type="button" aria-label="Menu">≡</button>
+    <div class="shell">
+      <aside id="sidebar">
+        <div class="word"><strong>forumer</strong><span class="ver">v0.9.0</span></div>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
+        <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
+        <nav id="nav"></nav>
+        <div class="account">
+          <div class="avatar" id="avatar">?</div>
+          <div class="who"><b id="my-label">persona</b><span id="my-persona"></span></div>
+          <button class="ghost" id="theme" type="button" aria-label="Theme">☀</button>
+        </div>
+      </aside>
+      <main><div class="page" id="page"></div></main>
+    </div>
     <script>
       const KEY = "forumer-persona-v1";
       const FOLLOW_KEY = "forumer-followed-v1";
-      const home = document.querySelector("#home");
-      const thread = document.querySelector("#thread");
-      const compose = document.querySelector("#compose");
-      const title = document.querySelector("#title");
-      const status = document.querySelector("#status");
-      const newTopic = document.querySelector("#new-topic");
+      const THEME_KEY = "forumer-theme";
+      const SUGGESTED = ["logosdevs", "lambdabuilders", "testnet-help", "privacy", "tech"];
+      const page = document.querySelector("#page");
+      const sidebar = document.querySelector("#sidebar");
+      const search = document.querySelector("#search");
+      const conn = document.querySelector("#conn");
+      const dot = document.querySelector("#dot");
+      const nav = document.querySelector("#nav");
+      const accessToken = document.querySelector('meta[name="forumer-token"]').content;
       let feed = null;
-      let view = "home";
+      let screen = "home";
       let openId = null;
       let parentId = null;
       let domain = "";
       let query = "";
-      let polls = 0;
+      let composer = false;
+      let me = { author: "persona", persona: "" };
+      let copied = "";
 
-      function hex(bytes) {
-        return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-      }
+      document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+      document.querySelector("#theme").textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
+
+      function hex(bytes) { return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""); }
       function profile() {
         const saved = localStorage.getItem(KEY);
         if (saved) {
@@ -122,7 +182,7 @@
         localStorage.setItem(KEY, JSON.stringify(next));
         return next;
       }
-      function save(next) { localStorage.setItem(KEY, JSON.stringify(next)); }
+      function save(next) { localStorage.setItem(KEY, JSON.stringify(next)); identify(); }
       function followed() {
         try {
           const parsed = JSON.parse(localStorage.getItem(FOLLOW_KEY) || "[]");
@@ -130,12 +190,6 @@
         } catch { return []; }
       }
       function setFollowed(list) { localStorage.setItem(FOLLOW_KEY, JSON.stringify(list)); }
-      const accessToken = document.querySelector('meta[name="forumer-token"]').content;
-      function explain(message) {
-        if (!message) return "Connecting to logos.dev from this phone…";
-        if (/failed to fetch|fetch failed|failed to connect|connection refused/i.test(message)) return "This phone could not open its logos.dev connection.";
-        return String(message).replace(/this computer/g, "this phone");
-      }
       function api(url, options) {
         const method = (options && options.method) || "GET";
         const body = options && options.body ? String(options.body) : "";
@@ -148,38 +202,34 @@
         headers.set("x-forumer-token", accessToken);
         return fetch(url, Object.assign({}, options, { headers }));
       }
-      async function getJson(url) {
-        const response = await api(url);
+      async function getJson(url, options) {
+        const response = await api(url, options);
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "The phone could not finish that.");
         return data;
       }
-      function when(ms) {
+      function ago(ms) {
+        const s = Math.max(0, (Date.now() - ms) / 1000);
         if (!ms) return "";
-        const delta = Date.now() - ms;
-        if (delta < 60 * 60 * 1000) return Math.max(1, Math.round(delta / 60000)) + "m";
-        if (delta < 48 * 60 * 60 * 1000) return Math.round(delta / 3600000) + "h";
-        return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        if (s < 60) return "now";
+        if (s < 3600) return Math.floor(s / 60) + "m";
+        if (s < 86400) return Math.floor(s / 3600) + "h";
+        if (s < 7 * 86400) return Math.floor(s / 86400) + "d";
+        return new Date(ms).toLocaleDateString(undefined, { day: "2-digit", month: "short" });
       }
-      function repliesFor(id) {
-        return (feed && feed.replies || []).filter((reply) => reply.root === id);
+      function repliesFor(id) { return ((feed && feed.replies) || []).filter((reply) => reply.root === id); }
+      function domainsText(domains) { return (domains || []).length ? "#" + domains.join(" #") : ""; }
+      function matches(topic) {
+        if (domain && !(topic.domains || []).includes(domain)) return false;
+        const text = query.trim().toLowerCase().replace(/^#/, "");
+        if (!text) return true;
+        return (topic.title + " " + topic.body + " " + topic.author + " " + (topic.domains || []).join(" ")).toLowerCase().includes(text);
       }
-      function topics() {
-        const all = (feed && feed.topics) || [];
-        const text = query.trim().toLowerCase();
-        return all.filter((topic) => {
-          if (domain && !(topic.domains || []).includes(domain)) return false;
-          if (!text) return true;
-          return (topic.title + " " + topic.body + " " + (topic.domains || []).join(" ")).toLowerCase().includes(text);
-        });
-      }
+      function allTopics() { return ((feed && feed.topics) || []).filter(matches); }
       function knownDomains() {
         const seen = [];
-        for (const topic of (feed && feed.topics) || []) {
-          for (const name of topic.domains || []) if (!seen.includes(name)) seen.push(name);
-        }
-        for (const name of ["general", "logos", "privacy"]) if (!seen.includes(name)) seen.push(name);
-        return seen.slice(0, 16);
+        for (const topic of (feed && feed.topics) || []) for (const name of topic.domains || []) if (!seen.includes(name)) seen.push(name);
+        return seen;
       }
       function el(tag, className, text) {
         const node = document.createElement(tag);
@@ -187,280 +237,387 @@
         if (text != null) node.textContent = text;
         return node;
       }
-      function show(next) {
-        view = next;
-        home.hidden = next !== "home";
-        thread.hidden = next !== "thread";
-        compose.hidden = next !== "compose";
-        newTopic.hidden = next !== "home";
-        title.textContent = next === "home" ? "home" : next === "compose" ? "new topic" : "topic";
+      function mineTopics() {
+        const persona = me.persona;
+        if (!persona) return [];
+        return ((feed && feed.topics) || []).filter((topic) => (topic.author || "").includes(persona));
       }
-      function renderHome() {
-        show("home");
-        home.innerHTML = "";
+      function connectionText() {
+        const archive = feed && feed.archive;
+        const topics = (feed && feed.topics) || [];
+        if (feed && feed.error) return feed.error;
+        if (!feed) return "starting…";
+        if (topics.length === 0 && feed.syncing) return "connected · asking the store";
+        if (topics.length === 0 && archive && archive.error) return "connected · " + archive.error;
+        if (topics.length === 0 && archive && archive.messages) return "connected · store had " + archive.messages + " messages, no topics";
+        if (topics.length === 0) return "connected · no topics yet";
+        return "connected · " + topics.length + (topics.length === 1 ? " topic" : " topics");
+      }
+      function paintChrome() {
+        conn.textContent = connectionText();
+        dot.className = feed && !feed.error && (feed.topics || []).length >= 0 && feed.status !== "unreachable" ? "dot live" : "dot";
+        if (feed && feed.error) dot.className = "dot";
         const signing = profile();
-        const who = el("div", "card");
-        who.append(el("p", "muted", "signing as"));
-        const choices = el("div", "row");
-        for (const option of [["persona", "persona"], ["alias", "alias"], ["anonymous", "anonymous"]]) {
-          const button = el("button", signing.disclosure === option[0] ? "pressed" : "", option[1]);
-          button.type = "button";
-          button.addEventListener("click", () => { save({ ...profile(), disclosure: option[0] }); renderHome(); });
-          choices.append(button);
-        }
-        who.append(choices);
-        if (signing.disclosure === "alias") {
-          const input = el("input");
-          input.type = "text";
-          input.maxLength = 32;
-          input.value = signing.alias || "";
-          input.placeholder = "Ada";
-          input.addEventListener("change", () => save({ ...profile(), alias: input.value }));
-          const label = el("label", "", "name");
-          who.append(label, input);
-        }
-        who.append(el("p", "muted", signing.disclosure === "anonymous"
-          ? "The post shows Anonymous. Stamping it takes longer."
-          : signing.disclosure === "alias"
-            ? "The post shows the name you type."
-            : "The post shows this phone's persona."));
-        home.append(who);
-
-        const search = el("input");
-        search.type = "search";
-        search.placeholder = "Search topics";
-        search.value = query;
-        search.addEventListener("input", () => { query = search.value; renderList(); });
-        home.append(search);
-
-        const chips = el("div", "chips");
-        const all = el("button", domain ? "" : "pressed", "all");
-        all.type = "button";
-        all.addEventListener("click", () => { domain = ""; renderHome(); });
-        chips.append(all);
-        for (const name of knownDomains()) {
-          const chip = el("button", domain === name ? "pressed" : "", "#" + name);
-          chip.type = "button";
-          chip.addEventListener("click", () => { domain = domain === name ? "" : name; renderHome(); });
-          chips.append(chip);
-        }
-        home.append(chips);
-        if (domain) {
-          const follows = followed();
-          const on = follows.includes(domain);
-          const follow = el("button", "", on ? "following #" + domain : "follow #" + domain);
-          follow.type = "button";
-          follow.addEventListener("click", () => {
-            const next = followed().filter((item) => item !== domain);
-            if (!on) next.push(domain);
-            setFollowed(next);
-            renderHome();
-          });
-          home.append(follow);
-        }
-        const list = el("div");
-        list.id = "list";
-        home.append(list);
-        renderList();
-      }
-      function renderList() {
-        const list = document.querySelector("#list");
-        if (!list) return;
-        list.innerHTML = "";
-        const rows = topics();
-        const note = el("p", "muted");
-        if (feed && feed.error) note.textContent = feed.error;
-        else if (!rows.length && feed && feed.syncing) note.textContent = "Catching up with the public forum…";
-        else if (!rows.length) note.textContent = domain ? "Nothing in #" + domain + " yet." : "No topics yet. Start one with new topic.";
-        else note.textContent = rows.length + (rows.length === 1 ? " topic" : " topics") + (feed && feed.syncing ? " · still catching up" : "");
-        list.append(note);
+        const label = signing.disclosure === "alias" && signing.alias ? signing.alias : signing.disclosure === "anonymous" ? "Anonymous" : "persona";
+        document.querySelector("#my-label").textContent = label;
+        document.querySelector("#my-persona").textContent = me.persona || "";
+        document.querySelector("#avatar").textContent = label.charAt(0).toUpperCase();
+        nav.innerHTML = "";
+        const items = [["home", "home"], ["replies", "replies"], ["missed", "missed"], ["mine", "my posts"], ["chats", "chats"]];
+        for (const [id, text] of items) nav.append(navButton(text, id, screen === id || (id === "home" && screen === "thread")));
+        const followLabel = el("div", "nav-label", "followed domains");
+        nav.append(followLabel);
         const watch = followed();
-        const ordered = watch.length ? [...rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name))), ...rows.filter((topic) => !(topic.domains || []).some((name) => watch.includes(name)))] : rows;
-        for (const topic of ordered) {
-          const button = el("button", "card topic");
-          button.type = "button";
-          button.append(el("h2", "", topic.title || "Untitled"));
-          const count = repliesFor(topic.id).length;
-          button.append(el("p", "muted", [topic.author || "", when(topic.timestampMs), count ? count + (count === 1 ? " comment" : " comments") : ""].filter(Boolean).join(" · ")));
-          if ((topic.domains || []).length) button.append(el("p", "muted", topic.domains.map((name) => "#" + name).join("  ")));
-          if (topic.body) button.append(el("p", "", topic.body.length > 140 ? topic.body.slice(0, 140) + "…" : topic.body));
-          button.addEventListener("click", () => openTopic(topic.id));
-          list.append(button);
+        if (!watch.length) nav.append(el("p", "hint", "follow a #domain from home to keep it here."));
+        for (const name of watch) {
+          const button = navButton("#" + name, "domain:" + name, screen === "home" && domain === name);
+          button.querySelector("span") && (button.style.fontFamily = '"Share Tech Mono", monospace');
+          nav.append(button);
+        }
+        nav.append(el("div", "nav-label", "you"));
+        for (const [id, text] of [["profile", "profile & personas"], ["settings", "settings"], ["backup", "backup & restore"]]) {
+          nav.append(navButton(text, id, screen === id));
         }
       }
-      function openTopic(id) {
-        openId = id;
-        parentId = id;
-        const topic = ((feed && feed.topics) || []).find((item) => item.id === id);
-        if (!topic) return;
-        show("thread");
-        title.textContent = topic.title || "topic";
-        thread.innerHTML = "";
-        const back = el("button", "back", "home");
-        back.type = "button";
-        back.addEventListener("click", () => { openId = null; renderHome(); });
-        const card = el("article", "card");
-        card.append(el("h2", "", topic.title || "Untitled"));
-        card.append(el("p", "muted", [topic.author || "", when(topic.timestampMs), (topic.domains || []).map((name) => "#" + name).join(" ")].filter(Boolean).join(" · ")));
-        if (topic.body) card.append(el("p", "preview", topic.body));
-        thread.append(back, card);
-        const tops = repliesFor(id).filter((reply) => reply.parent === id).sort((a, b) => a.timestampMs - b.timestampMs);
-        if (!tops.length) thread.append(el("p", "muted", "No comments yet."));
-        for (const reply of tops) thread.append(replyCard(reply, id));
-        thread.append(replyForm(topic));
+      function navButton(text, id, active) {
+        const button = el("button", "nav" + (active ? " active" : ""), text);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          if (id.startsWith("domain:")) { domain = id.slice(7); screen = "home"; }
+          else { screen = id; if (id === "home") openId = null; }
+          composer = false;
+          sidebar.classList.remove("open");
+          document.querySelector(".scrim")?.remove();
+          paint();
+        });
+        return button;
       }
-      function replyCard(reply, rootId) {
-        const item = el("article", "card");
-        item.append(el("p", "muted", (reply.author || "") + " · " + when(reply.timestampMs)));
-        item.append(el("p", "preview", reply.body || ""));
-        const answer = el("button", "", parentId === reply.id ? "commenting on the topic instead" : "reply");
-        answer.type = "button";
-        answer.addEventListener("click", () => { parentId = parentId === reply.id ? rootId : reply.id; openTopic(rootId); });
-        item.append(answer);
-        const nested = repliesFor(rootId).filter((child) => child.parent === reply.id);
-        for (const child of nested) {
-          const sub = el("div", "nested");
-          sub.append(el("p", "muted", (child.author || "") + " · " + when(child.timestampMs)));
-          sub.append(el("p", "preview", child.body || ""));
-          item.append(sub);
+      function topicButton(topic) {
+        const button = el("button", "topic");
+        button.type = "button";
+        button.append(el("h2", "", topic.title || "Untitled"));
+        const excerpt = (topic.body || "").replace(/\s+/g, " ").trim();
+        if (excerpt) button.append(el("p", "", excerpt));
+        const n = repliesFor(topic.id).length;
+        const parts = [topic.author || "", n === 0 ? "no replies yet" : n === 1 ? "1 reply" : n + " replies", ago(topic.timestampMs)];
+        if ((topic.domains || []).length) parts.push(domainsText(topic.domains));
+        button.append(el("div", "meta", parts.filter(Boolean).join(" · ")));
+        button.addEventListener("click", () => { openId = topic.id; parentId = topic.id; screen = "thread"; composer = false; paint(); });
+        return button;
+      }
+      function column(title, caption, items, emptyText) {
+        const wrap = el("section");
+        const head = el("div", "col-head");
+        head.append(el("b", "", title), el("span", "", caption));
+        wrap.append(head, el("div", "rule"));
+        if (!items.length) wrap.append(el("p", "empty", emptyText));
+        for (const topic of items) wrap.append(topicButton(topic));
+        return wrap;
+      }
+      function chip(text, selected, onClick) {
+        const button = el("button", "chip" + (selected ? " selected" : ""), text);
+        button.type = "button";
+        button.addEventListener("click", onClick);
+        return button;
+      }
+      function paintHome() {
+        const head = el("div", "head");
+        const titles = el("div");
+        titles.append(el("h1", "", "home"), el("p", "sub", "the public forum. sign as a persona, an alias, or no one at all."));
+        const newer = el("button", "primary", "new topic");
+        newer.type = "button";
+        newer.addEventListener("click", () => { composer = true; paint(); });
+        head.append(titles, newer);
+        const chips = el("div", "chips");
+        chips.append(chip("all", !domain, () => { domain = ""; paint(); }));
+        const names = knownDomains().slice(0, 12);
+        for (const name of SUGGESTED) if (!names.includes(name)) names.push(name);
+        for (const name of names) chips.append(chip("#" + name, domain === name, () => { domain = domain === name ? "" : name; paint(); }));
+        page.append(head, chips);
+        if (domain || query.trim()) {
+          const row = el("div", "filter");
+          const parts = [];
+          if (domain) parts.push("#" + domain);
+          if (query.trim()) parts.push("“" + query.trim() + "”");
+          row.append(el("span", "", "showing " + parts.join(" matching ")));
+          if (domain) {
+            const on = followed().includes(domain);
+            const follow = el("button", on ? "ghost" : "primary", (on ? "following #" : "follow #") + domain);
+            follow.type = "button";
+            follow.addEventListener("click", () => {
+              const next = followed().filter((item) => item !== domain);
+              if (!on) next.push(domain);
+              setFollowed(next);
+              paint();
+            });
+            row.append(follow);
+          }
+          const clear = el("button", "ghost", "clear");
+          clear.type = "button";
+          clear.addEventListener("click", () => { domain = ""; query = ""; search.value = ""; paint(); });
+          row.append(clear);
+          page.append(row);
         }
-        return item;
+        const rows = allTopics();
+        const watch = followed();
+        const followedRows = rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name)));
+        const asking = rows.length === 0 && (!feed || feed.syncing);
+        const feeds = el("div", "feeds");
+        feeds.append(column("all domains", "newest first", rows, asking ? "asking the store for topics." : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
+        feeds.append(column("followed", watch.length ? "#" + watch.join(" #") : "", followedRows, watch.length ? "nothing new in the domains you follow." : "pick a #domain above and choose “follow” to collect it here."));
+        page.append(feeds);
+      }
+      function paintThread() {
+        const topic = ((feed && feed.topics) || []).find((item) => item.id === openId);
+        if (!topic) { screen = "home"; paintHome(); return; }
+        const crumb = el("div");
+        const home = el("button", "crumb", "home");
+        home.type = "button";
+        home.addEventListener("click", () => { screen = "home"; openId = null; paint(); });
+        crumb.append(home, el("span", "meta", "  /  " + ((topic.domains || [])[0] ? "#" + topic.domains[0] : "topic")));
+        page.append(crumb, el("h1", "thread-title", topic.title || "Untitled"));
+        page.append(el("p", "meta", [topic.author || "", ago(topic.timestampMs), domainsText(topic.domains)].filter(Boolean).join(" · ")));
+        if (topic.body) page.append(el("p", "body", topic.body));
+        const tops = repliesFor(topic.id).filter((reply) => reply.parent === topic.id);
+        page.append(el("p", "", tops.length === 0 ? "no replies yet" : tops.length === 1 ? "1 reply" : tops.length + " replies"), el("div", "rule"));
+        for (const reply of tops) {
+          const item = el("article", "reply");
+          item.append(el("p", "meta", (reply.author || "") + " · " + ago(reply.timestampMs)), el("p", "body", reply.body || ""));
+          const answer = el("button", "ghost", parentId === reply.id ? "replying to this comment" : "reply");
+          answer.type = "button";
+          answer.addEventListener("click", () => { parentId = parentId === reply.id ? topic.id : reply.id; paint(); });
+          item.append(answer);
+          for (const child of repliesFor(topic.id).filter((entry) => entry.parent === reply.id)) {
+            const sub = el("div", "nested");
+            sub.append(el("p", "meta", (child.author || "") + " · " + ago(child.timestampMs)), el("p", "body", child.body || ""));
+            item.append(sub);
+          }
+          page.append(item);
+        }
+        page.append(replyForm(topic));
       }
       function replyForm(topic) {
         const signing = profile();
-        const form = el("form", "card");
-        form.append(el("label", "", parentId && parentId !== topic.id ? "Reply to that comment" : "Comment"));
+        const form = el("form", "composer");
+        if (parentId && parentId !== topic.id) form.append(el("p", "meta", "replying to that comment"));
         const body = el("textarea");
         body.required = true;
-        form.append(body);
+        body.placeholder = "Write a reply…";
         const error = el("p", "error", "");
-        const button = el("button", "primary", "Send");
+        const row = el("div", "filter");
+        row.append(el("span", "", "post as"));
+        for (const option of ["persona", "alias", "anonymous"]) {
+          const button = chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); });
+          row.append(button);
+        }
+        const button = el("button", "primary", "reply");
         button.type = "submit";
-        form.append(error, button);
+        form.append(body, row, el("p", "meta", hint(signing)), error, button);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          const current = profile();
-          button.disabled = true;
-          button.textContent = current.disclosure === "anonymous" ? "Stamping…" : "Sending…";
-          error.textContent = "";
-          try {
-            const response = await api("/api/reply", {
-              method: "POST",
-              body: JSON.stringify({
-                body: body.value,
-                root: topic.id,
-                parent: parentId || topic.id,
-                seed: current.seed,
-                disclosure: current.disclosure,
-                alias: current.alias,
-                showFingerprint: current.showFingerprint,
-              }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || "logos.dev did not take the comment.");
-            await load(true);
-            openTopic(topic.id);
-          } catch (err) {
-            error.textContent = err instanceof Error ? err.message : "The comment was not sent.";
-            button.disabled = false;
-            button.textContent = "Send";
-          }
+          await sendMessage("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id }, button, error, () => { screen = "thread"; paint(); });
         });
         return form;
       }
-      function renderCompose() {
-        show("compose");
-        compose.innerHTML = "";
-        const back = el("button", "back", "home");
-        back.type = "button";
-        back.addEventListener("click", () => renderHome());
-        const form = el("form", "card");
+      function hint(signing) {
+        if (signing.disclosure === "anonymous") return "one-time key, never reused · 20-bit proof of work (about a second)";
+        if (signing.disclosure === "alias") return signing.alias ? "shows as " + signing.alias : "set an alias first, in profile";
+        return me.persona ? "signs as " + me.persona : "signs as this phone's persona";
+      }
+      function paintComposer() {
+        const signing = profile();
+        const form = el("form", "sheet");
         const titleInput = el("input");
         titleInput.type = "text";
         titleInput.required = true;
         titleInput.maxLength = 200;
         titleInput.placeholder = "What do you want to ask or share?";
         const body = el("textarea");
-        body.placeholder = "Add details. This can be empty.";
+        body.placeholder = "Add details (optional). Headings, bold, lists and links are welcome.";
         const domains = el("input");
         domains.type = "text";
         domains.placeholder = "privacy, campus";
         domains.value = domain || "";
+        const suggestions = el("div", "chips");
+        const typed = () => domains.value.split(",").map((item) => item.trim().toLowerCase().replace(/^#/, "")).filter(Boolean);
+        function refreshSuggestions() {
+          suggestions.innerHTML = "";
+          if (typed().length >= 3) return;
+          const pool = knownDomains().concat(SUGGESTED, ["crypto", "politics", "help"]);
+          const out = [];
+          for (const name of pool) if (!out.includes(name) && !typed().includes(name)) out.push(name);
+          for (const name of out.slice(0, 8)) suggestions.append(chip("+ " + name, false, () => { const list = typed(); if (list.length < 3) { list.push(name); domains.value = list.join(", "); refreshSuggestions(); } }));
+        }
+        domains.addEventListener("input", refreshSuggestions);
+        refreshSuggestions();
         const error = el("p", "error", "");
-        const button = el("button", "primary", "post");
-        button.type = "submit";
-        form.append(el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains · up to 3"), domains, error, button);
+        const actions = el("div", "filter");
+        const cancel = el("button", "ghost", "cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", () => { composer = false; paint(); });
+        const post = el("button", "primary", "post");
+        post.type = "submit";
+        actions.append(cancel, post);
+        form.append(el("h2", "", "new topic"), el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains"), el("p", "meta", "up to 3 · type your own, comma-separated"), domains, suggestions, el("label", "", "post as"));
+        const choices = el("div", "chips");
+        for (const option of ["persona", "alias", "anonymous"]) choices.append(chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); }));
+        form.append(choices, el("p", "meta", hint(signing)), error, actions);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
           const current = profile();
-          if (current.disclosure === "alias" && !current.alias.trim()) {
-            error.textContent = "Type a name first, or post as a persona.";
-            return;
-          }
-          button.disabled = true;
-          button.textContent = "signing…";
-          error.textContent = "";
-          try {
-            const response = await api("/api/topic", {
-              method: "POST",
-              body: JSON.stringify({
-                title: titleInput.value,
-                body: body.value,
-                domains: domains.value,
-                seed: current.seed,
-                disclosure: current.disclosure,
-                alias: current.alias,
-                showFingerprint: current.showFingerprint,
-              }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || "logos.dev did not take the topic.");
-            await load(true);
-            renderHome();
-          } catch (err) {
-            error.textContent = err instanceof Error ? err.message : "The topic was not sent.";
-            button.disabled = false;
-            button.textContent = "post";
-          }
+          if (current.disclosure === "alias" && !current.alias.trim()) { error.textContent = "set an alias first, in profile"; return; }
+          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => { composer = false; screen = "home"; paint(); });
         });
-        compose.append(back, form);
+        const scrim = el("div", "scrim");
+        scrim.addEventListener("click", () => { composer = false; paint(); });
+        document.body.append(scrim, form);
+        titleInput.focus();
+      }
+      async function sendMessage(path, extra, button, error, done) {
+        const current = profile();
+        button.disabled = true;
+        button.textContent = current.disclosure === "anonymous" ? "stamping…" : "signing…";
+        error.textContent = "";
+        try {
+          const data = await getJson(path, { method: "POST", body: JSON.stringify({ ...extra, seed: current.seed, disclosure: current.disclosure, alias: current.alias, showFingerprint: current.showFingerprint }) });
+          if (!data.id) throw new Error("logos.dev did not take that.");
+          await load(true);
+          done();
+        } catch (err) {
+          error.textContent = err instanceof Error ? err.message : "That was not sent.";
+          button.disabled = false;
+          button.textContent = path === "/api/topic" ? "post" : "reply";
+        }
+      }
+      function paintSimple(title, node) {
+        page.append(el("h1", "", title));
+        page.append(node);
+      }
+      function paint() {
+        paintChrome();
+        const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement !== search;
+        const signature = [screen, openId || "", parentId || "", domain, query, composer, (feed && feed.topics || []).length, (feed && feed.replies || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, profile().disclosure].join("|");
+        if (typing || signature === paint.last) return;
+        paint.last = signature;
+        page.innerHTML = "";
+        document.querySelectorAll(".scrim, .sheet").forEach((node) => node.remove());
+        if (composer) paintComposer();
+        if (screen === "thread" && openId) paintThread();
+        else if (screen === "replies") {
+          const mine = new Set(mineTopics().map((topic) => topic.id));
+          const rows = ((feed && feed.replies) || []).filter((reply) => mine.has(reply.root));
+          const box = el("div");
+          if (!rows.length) box.append(el("p", "empty", "Replies to your topics show up here."));
+          for (const reply of rows) box.append(el("p", "body", reply.body || ""), el("p", "meta", (reply.author || "") + " · " + ago(reply.timestampMs)));
+          paintSimple("replies", box);
+        } else if (screen === "missed") {
+          const box = el("div");
+          box.append(el("p", "soon", "Topics you have not seen yet are asked for from the store, then from peers. Nothing here is addressed to you."));
+          const button = el("button", "primary", "catch up now");
+          button.type = "button";
+          button.addEventListener("click", () => load(true));
+          box.append(button);
+          paintSimple("missed", box);
+        } else if (screen === "mine") {
+          const rows = mineTopics();
+          const box = el("div");
+          if (!rows.length) box.append(el("p", "empty", "Topics you post from this phone show up here."));
+          for (const topic of rows) box.append(topicButton(topic));
+          paintSimple("my posts", box);
+        } else if (screen === "chats") paintSimple("chats", el("p", "soon", "Chats are not on the phone yet."));
+        else if (screen === "profile") paintProfile();
+        else if (screen === "settings") paintSettings();
+        else if (screen === "backup") paintBackup();
+        else paintHome();
+      }
+      function paintProfile() {
+        const signing = profile();
+        const box = el("div");
+        box.append(el("p", "sub", me.persona ? "This phone's persona is " + me.persona + "." : "This phone keeps its own persona."));
+        const choices = el("div", "chips");
+        for (const option of ["persona", "alias", "anonymous"]) choices.append(chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); }));
+        const alias = el("input");
+        alias.type = "text";
+        alias.maxLength = 32;
+        alias.value = signing.alias || "";
+        alias.placeholder = "Ada";
+        alias.addEventListener("change", () => save({ ...profile(), alias: alias.value }));
+        box.append(choices, el("label", "", "alias"), alias, el("p", "meta", hint(signing)));
+        paintSimple("profile", box);
+      }
+      function paintSettings() {
+        const box = el("div");
+        const toggle = el("button", "primary", document.documentElement.dataset.theme === "dark" ? "light theme" : "dark theme");
+        toggle.type = "button";
+        toggle.addEventListener("click", () => document.querySelector("#theme").click());
+        box.append(el("p", "soon", connectionText()), toggle);
+        paintSimple("settings", box);
+      }
+      function paintBackup() {
+        const box = el("div");
+        box.append(el("p", "soon", "The signing key stays on this phone. Copy it only if you want another device to be the same persona."));
+        const reveal = el("button", "ghost", "show key");
+        reveal.type = "button";
+        const shown = el("p", "meta", "");
+        reveal.addEventListener("click", () => { shown.textContent = profile().seed; });
+        const restore = el("input");
+        restore.type = "text";
+        restore.placeholder = "paste a 64-character key";
+        const saveKey = el("button", "primary", "restore");
+        saveKey.type = "button";
+        const error = el("p", "error", "");
+        saveKey.addEventListener("click", () => {
+          const seed = restore.value.trim().toLowerCase();
+          if (!/^[0-9a-f]{64}$/.test(seed)) { error.textContent = "That key should be 64 hex characters."; return; }
+          save({ ...profile(), seed });
+          error.textContent = "";
+          shown.textContent = "restored";
+        });
+        box.append(reveal, shown, el("label", "", "restore"), restore, saveKey, error);
+        paintSimple("backup", box);
+      }
+      async function identify() {
+        try {
+          const current = profile();
+          me = await getJson("/api/who", { method: "POST", body: JSON.stringify(current) });
+          paintChrome();
+        } catch {}
       }
       async function load(force) {
         const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
-        status.textContent = explain(state.state === "ready"
-          ? "This phone is on the public forum."
-          : state.state === "limited"
-            ? "This phone has a partial connection to logos.dev."
-            : (state.detail || "Connecting to logos.dev from this phone…"));
-        feed = await getJson(force ? "/api/feed?force=1" : "/api/feed");
-        if (feed.error) status.textContent = explain(feed.error);
-        const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-        const signature = view + "|" + (openId || "") + "|" + ((feed.topics || []).length) + "|" + ((feed.replies || []).length) + "|" + domain;
-        if (typing || signature === load.painted) return;
-        load.painted = signature;
-        if (view === "thread" && openId) openTopic(openId);
-        else if (view === "compose") return;
-        else if (home.querySelector("#list")) renderList();
-        else renderHome();
+        feed = await getJson(force ? "/api/feed?force=1" : "/api/feed").catch((error) => ({ status: "unreachable", error: error.message, topics: [], replies: [], syncing: false }));
+        if (state.state === "down" && (!feed.topics || !feed.topics.length)) feed = { ...feed, error: (state.detail || "Connecting to logos.dev from this phone.").replace(/this computer/g, "this phone") };
+        paint();
       }
-      newTopic.addEventListener("click", () => renderCompose());
+      search.addEventListener("input", () => { query = search.value; screen = "home"; paint(); });
+      document.querySelector("#menu").addEventListener("click", () => {
+        sidebar.classList.toggle("open");
+        document.querySelector(".scrim")?.remove();
+        if (sidebar.classList.contains("open")) {
+          const scrim = el("div", "scrim");
+          scrim.addEventListener("click", () => { sidebar.classList.remove("open"); scrim.remove(); });
+          document.body.append(scrim);
+        }
+      });
+      document.querySelector("#theme").addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        localStorage.setItem(THEME_KEY, next);
+        document.querySelector("#theme").textContent = next === "dark" ? "☀" : "☾";
+      });
+      paint();
+      identify();
       (async function start() {
-        let last = "Connecting to logos.dev from this phone…";
         for (let attempt = 0; attempt < 8; attempt++) {
           try {
             await load(false);
-            const timer = setInterval(async () => {
-              polls += 1;
-              try { await load(polls % 8 === 0); } catch {}
-            }, 4000);
+            setInterval(() => { load(false).catch(() => {}); }, 4000);
             return;
           } catch (error) {
-            last = explain(error instanceof Error ? error.message : "Could not reach logos.dev.");
-            status.textContent = last;
+            conn.textContent = error instanceof Error ? error.message : "Could not reach logos.dev.";
             await new Promise((resolve) => setTimeout(resolve, 400));
           }
         }
-        status.textContent = last;
       })();
     </script>
   </body>
