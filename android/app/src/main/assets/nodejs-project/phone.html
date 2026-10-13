@@ -140,7 +140,7 @@
     </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><strong>forumer</strong><span class="ver">v0.12.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
+        <div class="word"><strong>forumer</strong><span class="ver">v0.13.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
@@ -209,13 +209,26 @@
         } catch { return []; }
       }
       function setFollowed(list) { localStorage.setItem(FOLLOW_KEY, JSON.stringify(list)); }
+      let bridgeSeq = 0;
+      const bridgeWaiting = new Map();
+      window.__forumerDone = (id, raw) => {
+        const done = bridgeWaiting.get(id);
+        bridgeWaiting.delete(id);
+        if (done) done(raw);
+      };
       function api(url, options) {
         const method = (options && options.method) || "GET";
         const body = options && options.body ? String(options.body) : "";
-        if (window.ForumerMobile && typeof ForumerMobile.request === "function") {
-          const raw = ForumerMobile.request(method, url, body);
-          const parsed = JSON.parse(raw);
-          return Promise.resolve(new Response(parsed.body, { status: parsed.status, headers: { "content-type": "application/json" } }));
+        if (window.ForumerMobile && typeof ForumerMobile.requestAsync === "function") {
+          return new Promise((resolve) => {
+            const id = ++bridgeSeq;
+            bridgeWaiting.set(id, (raw) => {
+              let parsed;
+              try { parsed = JSON.parse(raw); } catch { parsed = { status: 503, body: JSON.stringify({ error: "The phone sent back something unreadable." }) }; }
+              resolve(new Response(parsed.body, { status: parsed.status, headers: { "content-type": "application/json" } }));
+            });
+            ForumerMobile.requestAsync(id, method, url, body);
+          });
         }
         const headers = new Headers(options && options.headers);
         headers.set("x-forumer-token", accessToken);
@@ -430,7 +443,7 @@
         form.append(body, row, el("p", "meta", hint(signing)), error, button);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          await sendMessage("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id }, button, error, () => { screen = "thread"; paint(); });
+          await sendMessage("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id }, button, error, () => { screen = "thread"; parentId = topic.id; paint.last = ""; paint(); });
         });
         return form;
       }
@@ -481,7 +494,7 @@
           event.preventDefault();
           const current = profile();
           if (current.disclosure === "alias" && !current.alias.trim()) { error.textContent = "set an alias first, in profile"; return; }
-          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => { composer = false; screen = "home"; paint(); });
+          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => { composer = false; screen = "home"; paint.last = ""; paint(); });
         });
         const scrim = el("div", "scrim");
         scrim.addEventListener("click", () => { composer = false; paint(); });
@@ -496,8 +509,9 @@
         try {
           const data = await getJson(path, { method: "POST", body: JSON.stringify({ ...extra, seed: current.seed, disclosure: current.disclosure, alias: current.alias, showFingerprint: current.showFingerprint }) });
           if (!data.id) throw new Error("logos.dev did not take that.");
-          await load(true);
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
           done();
+          load(true).catch(() => {});
         } catch (err) {
           error.textContent = err instanceof Error ? err.message : "That was not sent.";
           button.disabled = false;
@@ -604,7 +618,14 @@
           paintChrome();
         } catch {}
       }
-      async function load(force) {
+      let loading = null;
+      function load(force) {
+        if (loading && !force) return loading;
+        const run = loadNow(force).finally(() => { if (loading === run) loading = null; });
+        loading = run;
+        return run;
+      }
+      async function loadNow(force) {
         const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
         feed = await getJson(force ? "/api/feed?force=1" : "/api/feed").catch((error) => ({ status: "unreachable", error: error.message, topics: [], replies: [], syncing: false }));
         if (state.state === "down" && (!feed.topics || !feed.topics.length)) feed = { ...feed, error: (state.detail || "Connecting to logos.dev from this phone.").replace(/this computer/g, "this phone") };

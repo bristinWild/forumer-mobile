@@ -1,6 +1,7 @@
 package dev.logos.forumermobile;
 
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 
 import org.json.JSONObject;
 
@@ -10,12 +11,26 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class LocalApi {
     private final String token;
+    private final WebView web;
+    private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
-    LocalApi(String token) {
+    LocalApi(String token, WebView web) {
         this.token = token;
+        this.web = web;
+    }
+
+    @JavascriptInterface
+    public void requestAsync(int id, String method, String path, String body) {
+        pool.execute(() -> {
+            String result = request(method, path, body);
+            String script = "window.__forumerDone && window.__forumerDone(" + id + "," + JSONObject.quote(result) + ")";
+            web.post(() -> web.evaluateJavascript(script, null));
+        });
     }
 
     @JavascriptInterface

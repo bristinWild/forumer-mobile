@@ -132,7 +132,7 @@ public class MainActivity extends ComponentActivity {
             settings.setAllowContentAccess(false);
             settings.setGeolocationEnabled(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-            web.addJavascriptInterface(new LocalApi(token), "ForumerMobile");
+            web.addJavascriptInterface(new LocalApi(token, web), "ForumerMobile");
             web.setWebViewClient(new WebViewClient() {
                 @Override
                 public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
