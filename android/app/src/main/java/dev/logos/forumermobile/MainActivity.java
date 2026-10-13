@@ -25,10 +25,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Collections;
@@ -66,25 +66,29 @@ public class MainActivity extends ComponentActivity {
             copyAssetDir("nodejs-project", project);
             showStatus("Looking up logos.dev from this phone.");
             writeText(new File(project, "peers.json"), resolvePeers().toString());
-            if (portOpen()) {
-                showPage(readText(new File(project, "token")));
+            String existing = readText(new File(project, "token"));
+            if (!existing.isEmpty() && pageReady(existing)) {
+                showPage(existing);
                 return;
             }
             String token = newToken();
             writeText(new File(project, "token"), token);
             writeText(new File(project, "boot.log"), "preparing the phone runtime\n");
-            try {
-                startService(new Intent(this, NodeService.class));
-            } catch (Throwable error) {
-                showStatus("This phone blocked the logos.dev connection.\n\n" + error);
-                return;
-            }
+            runOnUiThread(() -> {
+                try {
+                    startService(new Intent(this, NodeService.class));
+                } catch (Throwable error) {
+                    showStatus("This phone blocked the logos.dev connection.\n\n" + error);
+                }
+            });
+            File log = new File(project, "boot.log");
             for (int i = 0; i < 80; i++) {
-                if (portOpen()) {
+                if (pageReady(token)) {
                     showPage(token);
                     return;
                 }
-                if (i == 24) showStatus("Still opening the logos.dev connection on this phone.");
+                if (i == 8) showStatus("Starting the logos.dev connection on this phone.");
+                if (i > 12 && i % 8 == 0) showStatus(waitingMessage(readText(log)));
                 try {
                     Thread.sleep(250);
                 } catch (InterruptedException interrupted) {
@@ -92,7 +96,7 @@ public class MainActivity extends ComponentActivity {
                     return;
                 }
             }
-            showStatus("This phone could not open the logos.dev connection.\n\n" + readText(new File(project, "boot.log")));
+            showStatus(waitingMessage(readText(log)));
         } catch (Throwable error) {
             showStatus("This phone could not prepare ForumerMobile.\n\n" + error);
         }
@@ -153,13 +157,25 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
-    private static boolean portOpen() {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", PORT), 200);
-            return true;
-        } catch (IOException ignored) {
+    private static boolean pageReady(String token) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + "/").openConnection();
+            connection.setConnectTimeout(400);
+            connection.setReadTimeout(2_000);
+            connection.setRequestProperty("X-Forumer-Token", token);
+            return connection.getResponseCode() == 200;
+        } catch (Exception ignored) {
             return false;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
+    }
+
+    private static String waitingMessage(String log) {
+        String detail = log == null ? "" : log.trim();
+        if (detail.isEmpty()) return "This phone could not open the logos.dev connection.";
+        return "This phone could not open the logos.dev connection.\n\n" + detail;
     }
 
     private static JSONArray resolvePeers() {

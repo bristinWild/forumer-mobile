@@ -6,16 +6,17 @@ import { dirname, join } from "node:path";
 import { bytesToBase64, ForumerError, fromHex, signPersonaReply, type Disclosure } from "@/lib/forumer/codec";
 import { getFeed, getRelayStatus, publishReply } from "@/lib/forumer/network";
 
-setServers(["8.8.8.8", "1.1.1.1"]);
+try {
+  setServers(["8.8.8.8", "1.1.1.1"]);
+} catch (error) {
+  console.error(error);
+}
 
 const port = 17331;
 const token = process.argv[2] ?? "";
 const htmlPath = join(dirname(process.argv[1] ?? "."), "phone.html");
-
-if (!/^[0-9a-f]{64}$/.test(token)) {
-  console.error("ForumerMobile refused to start without a local access token.");
-  process.exit(1);
-}
+const tokenReady = /^[0-9a-f]{64}$/.test(token);
+if (!tokenReady) console.error("ForumerMobile refused to start without a local access token.");
 
 function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
@@ -65,6 +66,10 @@ function authorized(request: IncomingMessage): boolean {
 async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.method === "OPTIONS") {
     send(response, 204, "");
+    return;
+  }
+  if (!tokenReady) {
+    send(response, 503, { error: "This phone did not prepare an access token." });
     return;
   }
   if (!authorized(request)) {
@@ -127,6 +132,12 @@ const server = createServer((request, response) => {
   });
 });
 
+server.on("clientError", (_error, socket) => {
+  socket.destroy();
+});
+server.on("error", (error) => {
+  console.error(error);
+});
 server.listen(port, "127.0.0.1", () => {
   console.log(`ForumerMobile listening on ${port}`);
 });

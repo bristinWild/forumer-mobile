@@ -16,7 +16,18 @@ await build({
   format: "cjs",
   banner: {
     js: `(() => {
+  const fs = require("node:fs");
+  const path = require("node:path");
   const os = require("node:os");
+  function note(line) {
+    try {
+      const dir = path.dirname(process.argv[1] || ".");
+      fs.appendFileSync(path.join(dir, "boot.log"), String(line) + "\\n");
+    } catch {}
+  }
+  process.on("uncaughtException", (error) => note(error && error.stack || error));
+  process.on("unhandledRejection", (error) => note(error && error.stack || error));
+  setInterval(() => {}, 2147483647);
   const original = os.networkInterfaces.bind(os);
   os.networkInterfaces = () => {
     try {

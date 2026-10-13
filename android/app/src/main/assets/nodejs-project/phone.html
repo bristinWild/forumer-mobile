@@ -101,7 +101,7 @@
       const accessToken = document.querySelector('meta[name="forumer-token"]').content;
       function explain(message) {
         if (!message) return "Connecting to logos.dev from this phone…";
-        if (/failed to fetch|fetch failed/i.test(message)) return "This phone could not reach logos.dev.";
+        if (/failed to fetch|fetch failed|failed to connect|connection refused/i.test(message)) return "This phone could not open its logos.dev connection.";
         return message;
       }
       function api(url, options) {
@@ -247,9 +247,20 @@
         if (openId) openTopic(openId);
         else renderList();
       }
-      load(false).catch((error) => {
-        status.textContent = explain(error instanceof Error ? error.message : "Could not reach logos.dev.");
-      });
+      (async function start() {
+        let last = "Connecting to logos.dev from this phone…";
+        for (let attempt = 0; attempt < 8; attempt++) {
+          try {
+            await load(false);
+            return;
+          } catch (error) {
+            last = explain(error instanceof Error ? error.message : "Could not reach logos.dev.");
+            status.textContent = last;
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        }
+        status.textContent = last;
+      })();
     </script>
   </body>
 </html>

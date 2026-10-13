@@ -20,6 +20,32 @@ public final class LocalApi {
 
     @JavascriptInterface
     public String request(String method, String path, String body) {
+        Exception last = null;
+        for (int attempt = 0; attempt < 10; attempt++) {
+            try {
+                return once(method, path, body);
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? "" : error.getMessage().toLowerCase();
+                boolean closed = error instanceof java.net.ConnectException
+                        || message.contains("failed to connect")
+                        || message.contains("connection refused")
+                        || message.contains("econnrefused");
+                if (!closed) {
+                    return error(error.getMessage() == null ? "This phone could not reach logos.dev." : error.getMessage());
+                }
+                last = error;
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return error(last == null || last.getMessage() == null ? "This phone could not open its logos.dev connection." : last.getMessage());
+    }
+
+    private String once(String method, String path, String body) throws Exception {
         HttpURLConnection connection = null;
         try {
             String verb = method == null ? "GET" : method.toUpperCase();
@@ -47,8 +73,6 @@ public final class LocalApi {
             result.put("status", status);
             result.put("body", read(stream));
             return result.toString();
-        } catch (Exception error) {
-            return error(error.getMessage() == null ? "This phone could not reach logos.dev." : error.getMessage());
         } finally {
             if (connection != null) connection.disconnect();
         }
