@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
-import { getFeed, getRelayStatus, publishReply, publishTopic, startForumSync } from "@/lib/forumer/network";
+import { getFeed, getRelayStatus, heldVersion, publishReply, publishTopic, restorePosts, snapshotPosts, startForumSync } from "@/lib/forumer/network";
 
 try {
   setServers(["8.8.8.8", "1.1.1.1"]);
@@ -17,6 +17,34 @@ const token = process.argv[2] ?? "";
 const htmlPath = join(dirname(process.argv[1] ?? "."), "phone.html");
 const tokenReady = /^[0-9a-f]{64}$/.test(token);
 if (!tokenReady) console.error("Logos Forumer refused to start without a local access token.");
+
+// Outside nodejs-project, which the app replaces on every update.
+const snapshotPath = join(dirname(process.argv[1] ?? "."), "..", "forumer-posts.json");
+let savedVersion = -1;
+
+function restoreSnapshot() {
+  try {
+    const parsed = JSON.parse(readFileSync(snapshotPath, "utf8")) as { posts?: unknown };
+    const wires = Array.isArray(parsed.posts) ? parsed.posts.filter((item): item is string => typeof item === "string") : [];
+    console.log(`Logos Forumer restored ${restorePosts(wires)} saved posts`);
+  } catch {
+    return;
+  }
+  savedVersion = heldVersion();
+}
+
+function saveSnapshot() {
+  const version = heldVersion();
+  if (version === savedVersion) return;
+  try {
+    const temp = snapshotPath + ".tmp";
+    writeFileSync(temp, JSON.stringify({ v: 1, savedAt: Date.now(), posts: snapshotPosts() }));
+    renameSync(temp, snapshotPath);
+    savedVersion = version;
+  } catch (error) {
+    console.error("Logos Forumer could not save posts", error);
+  }
+}
 
 function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
@@ -200,6 +228,13 @@ server.on("clientError", (_error, socket) => {
 server.on("error", (error) => {
   console.error(error);
 });
+restoreSnapshot();
+setInterval(saveSnapshot, 10_000).unref?.();
+process.on("SIGTERM", () => {
+  saveSnapshot();
+  process.exit(0);
+});
+
 server.listen(port, "127.0.0.1", () => {
   console.log(`Logos Forumer listening on ${port}`);
   void startForumSync();

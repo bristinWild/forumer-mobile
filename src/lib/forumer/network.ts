@@ -23,6 +23,7 @@ import {
   assertFresh,
   base64ToBytes,
   authorDisplay,
+  bytesToBase64,
   encodeWire,
   fingerprint,
   parseWire,
@@ -71,6 +72,8 @@ let forumLoop: Promise<void> | null = null;
 let storeLoaded: Promise<void> | null = null;
 let resolveStoreLoaded: (() => void) | null = null;
 const held = new Map<string, ForumerPost>();
+const SNAPSHOT_LIMIT = 1_500;
+let heldChanges = 0;
 const seenOnWire = new Map<string, number>();
 let lastDigestMs = 0;
 let lastRangeAnswerMs = 0;
@@ -178,6 +181,7 @@ function shortId(id: string): string {
 }
 
 function remember(post: ForumerPost) {
+  if (!held.has(post.id)) heldChanges += 1;
   held.set(post.id, post);
   seenOnWire.set(post.id, Date.now());
 }
@@ -496,8 +500,45 @@ function toFeed(posts: ForumerPost[], nowMs: number, error?: string): FeedRespon
   };
 }
 
+export function heldVersion(): number {
+  return heldChanges;
+}
+
+export function snapshotPosts(): string[] {
+  return [...held.values()]
+    .sort((a, b) => b.timestampMs - a.timestampMs)
+    .slice(0, SNAPSHOT_LIMIT)
+    .map((post) => bytesToBase64(encodeWire(post)));
+}
+
+// Snapshots come from this device's private storage and were verified before they were saved.
+export function restorePosts(wires: string[], nowMs = Date.now()): number {
+  let restored = 0;
+  for (const wire of wires) {
+    try {
+      const post = parseWire(base64ToBytes(wire));
+      if (post.forum !== FORUM || post.timestampMs > nowMs + 10 * 60 * 1000 || held.has(post.id)) continue;
+      held.set(post.id, post);
+      restored += 1;
+    } catch {
+      continue;
+    }
+  }
+  if (restored > 0) syncingUntil = Math.max(syncingUntil, nowMs + 90_000);
+  return restored;
+}
+
 export async function getFeed(force = false): Promise<FeedResponse> {
   const nowMs = Date.now();
+  if (topicCount() > 0) {
+    void node()
+      .then((waku) => {
+        void forumWork(waku);
+        if (force && Date.now() - lastDigestMs > 5_000) void sendDigest(waku, "catch-up");
+      })
+      .catch(() => undefined);
+    return toFeed([...held.values()], nowMs);
+  }
   try {
     const waku = await node();
     const work = forumWork(waku);
