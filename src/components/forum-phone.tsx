@@ -239,7 +239,7 @@ export function ForumPhone() {
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {topic
             ? "This phone signs the reply. The computer running ForumerMobile only delivers the signed bytes to logos.dev."
-            : "Topics from about the last day on logos.dev. This browser holds the signing key and signs the comment."}
+            : "The public forum on logos.dev. This browser holds the signing key and signs what you send."}
         </p>
       </header>
 
@@ -518,7 +518,7 @@ function TopicList({
           {feed.status === "unreachable"
             ? "The store query did not finish."
             : feed.topics.length === 0
-              ? "No topics in this window."
+              ? "No topics yet."
               : `${feed.topics.length} topics`}
         </p>
         <Button type="button" variant="outline" className="h-11" onClick={onRefresh} disabled={refreshing}>
@@ -530,7 +530,7 @@ function TopicList({
       ) : null}
       {feed.status === "empty" ? (
         <p className="text-sm leading-6 text-muted-foreground">
-          The logos.dev store had no public Forumer posts in the last day. You can still comment on a topic id copied from Basecamp.
+          Nothing has arrived from logos.dev yet. You can still open a topic id copied from Basecamp.
         </p>
       ) : null}
       <ul className="flex flex-col gap-3">

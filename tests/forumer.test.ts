@@ -15,6 +15,7 @@ import {
   placementProblem,
   publicKeyFromSeed,
   signPersonaReply,
+  signPersonaTopic,
   toBase64Url,
   verifyPost,
   workBits,
@@ -158,6 +159,27 @@ test("a saved signing key still loads, and a chosen name is kept", () => {
     showFingerprint: false,
   });
   assert.equal(parseSigningProfile("not-a-key"), null);
+});
+
+test("a signed topic verifies and lands in general when no domain is given", async () => {
+  const seed = fromHex("55".repeat(32));
+  const signed = await signPersonaTopic({
+    title: "Hello forum",
+    body: "Opening note",
+    domains: ["Privacy", "x"],
+    timestampMs: 1_700_000_000_000,
+    seed,
+    powBits: 0,
+    nonceStart: fromHex("0102030405060708"),
+  });
+  verifyPost(signed.post, 0);
+  assert.equal(signed.post.kind, "post");
+  assert.deepEqual(signed.post.domains, ["privacy"]);
+  assert.equal(signed.post.root, "");
+  assert.equal(signed.post.parent, "");
+  const again = parseWire(signed.wire);
+  verifyPost(again, 0);
+  assert.equal(again.title, "Hello forum");
 });
 
 test("rejects a reply nested deeper than Forumer allows", () => {

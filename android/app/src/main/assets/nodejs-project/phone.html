@@ -4,51 +4,50 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
-    <title>ForumerMobile</title>
+    <title>Forumer</title>
     <style>
       :root {
         color-scheme: light;
-        --paper: #f3efe4;
-        --ink: #243528;
-        --muted: #5d675c;
-        --card: #f7f3ea;
-        --line: rgba(36, 53, 40, 0.12);
-        --accent: #2f4a38;
+        --paper: #f4f1ea;
+        --ink: #1c2430;
+        --muted: #5c6570;
+        --card: #fffdf8;
+        --line: rgba(28, 36, 48, 0.12);
+        --accent: #1f3d5c;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
         background: var(--paper);
         color: var(--ink);
-        font: 16px/1.45 Georgia, "Iowan Old Style", Palatino, serif;
+        font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
       }
-      main { max-width: 40rem; margin: 0 auto; padding: 1.25rem 1rem 5rem; }
-      h1 { font-size: 2.1rem; line-height: 1; margin: 0.2rem 0 0.6rem; font-weight: 560; }
-      h2 { font-size: 1.35rem; margin: 0 0 0.4rem; }
-      p { margin: 0.35rem 0; }
+      main { max-width: 42rem; margin: 0 auto; padding: 1.1rem 1rem 6rem; }
+      h1 { font-size: 2rem; line-height: 1.05; margin: 0.15rem 0 0.35rem; letter-spacing: -0.03em; }
+      h2 { font-size: 1.25rem; margin: 0 0 0.35rem; line-height: 1.25; }
+      p { margin: 0.3rem 0; }
       .muted { color: var(--muted); }
-      button, select, textarea, input {
-        font: inherit;
-        color: inherit;
-      }
+      .kicker { margin: 0; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: lowercase; }
+      button, select, textarea, input { font: inherit; color: inherit; }
       button {
         border: 1px solid var(--line);
         background: var(--card);
-        border-radius: 0.7rem;
-        padding: 0.7rem 0.9rem;
+        border-radius: 999px;
+        padding: 0.55rem 0.9rem;
         min-height: 2.75rem;
       }
-      button.primary { background: var(--accent); color: #f7f3ea; border-color: transparent; }
+      button.primary { background: var(--accent); color: #f7f4ee; border-color: transparent; }
+      button.pressed { background: var(--accent); color: #f7f4ee; border-color: transparent; }
       button:disabled { opacity: 0.55; }
       .card {
         background: var(--card);
         border-radius: 1rem;
-        padding: 0.9rem 1rem;
+        padding: 0.95rem 1rem;
         box-shadow: inset 0 0 0 1px var(--line);
         margin: 0.7rem 0;
       }
-      .topic, .reply { width: 100%; text-align: left; display: block; }
-      textarea, input[type="text"], select {
+      .topic { width: 100%; text-align: left; display: block; border-radius: 1rem; }
+      textarea, input[type="text"], input[type="search"], select {
         width: 100%;
         border: 1px solid var(--line);
         background: transparent;
@@ -57,26 +56,49 @@
       }
       textarea { min-height: 6.5rem; resize: vertical; }
       label { display: block; margin: 0.8rem 0 0.3rem; }
-      .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.8rem; }
+      .row { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
+      .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.7rem 0; }
       .error { color: #7a3030; }
       .back { background: transparent; padding-left: 0; border: 0; }
+      .preview { white-space: pre-wrap; }
+      .nested { margin-left: 0.8rem; border-left: 2px solid var(--line); padding-left: 0.7rem; }
+      .bar {
+        position: sticky;
+        bottom: 0;
+        background: rgba(244, 241, 234, 0.94);
+        padding: 0.6rem 0 0.2rem;
+      }
     </style>
   </head>
   <body>
     <main>
-      <p class="muted">ForumerMobile</p>
-      <h1>The public forum</h1>
+      <p class="kicker">Forumer</p>
+      <div class="row" style="justify-content: space-between; align-items: flex-end;">
+        <h1 id="title">home</h1>
+        <button class="primary" id="new-topic" type="button">new topic</button>
+      </div>
+      <p class="muted">the public forum. sign as a persona, an alias, or no one at all.</p>
       <p id="status" class="muted" role="status">Connecting to logos.dev from this phone…</p>
-      <section id="list"></section>
+      <section id="home"></section>
       <section id="thread" hidden></section>
+      <section id="compose" hidden></section>
     </main>
     <script>
       const KEY = "forumer-persona-v1";
-      const list = document.querySelector("#list");
+      const FOLLOW_KEY = "forumer-followed-v1";
+      const home = document.querySelector("#home");
       const thread = document.querySelector("#thread");
+      const compose = document.querySelector("#compose");
+      const title = document.querySelector("#title");
       const status = document.querySelector("#status");
+      const newTopic = document.querySelector("#new-topic");
       let feed = null;
+      let view = "home";
       let openId = null;
+      let parentId = null;
+      let domain = "";
+      let query = "";
+      let polls = 0;
 
       function hex(bytes) {
         return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -86,18 +108,28 @@
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) return parsed;
+            if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) {
+              if (parsed.disclosure !== "alias" && parsed.disclosure !== "anonymous") parsed.disclosure = "persona";
+              if (typeof parsed.alias !== "string") parsed.alias = "";
+              if (typeof parsed.showFingerprint !== "boolean") parsed.showFingerprint = true;
+              return parsed;
+            }
           } catch {}
         }
         const seed = new Uint8Array(32);
         crypto.getRandomValues(seed);
-        const next = { seed: hex(seed), disclosure: "persona", alias: "" };
+        const next = { seed: hex(seed), disclosure: "persona", alias: "", showFingerprint: true };
         localStorage.setItem(KEY, JSON.stringify(next));
         return next;
       }
-      function save(next) {
-        localStorage.setItem(KEY, JSON.stringify(next));
+      function save(next) { localStorage.setItem(KEY, JSON.stringify(next)); }
+      function followed() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(FOLLOW_KEY) || "[]");
+          return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+        } catch { return []; }
       }
+      function setFollowed(list) { localStorage.setItem(FOLLOW_KEY, JSON.stringify(list)); }
       const accessToken = document.querySelector('meta[name="forumer-token"]').content;
       function explain(message) {
         if (!message) return "Connecting to logos.dev from this phone…";
@@ -110,10 +142,7 @@
         if (window.ForumerMobile && typeof ForumerMobile.request === "function") {
           const raw = ForumerMobile.request(method, url, body);
           const parsed = JSON.parse(raw);
-          return Promise.resolve(new Response(parsed.body, {
-            status: parsed.status,
-            headers: { "content-type": "application/json" }
-          }));
+          return Promise.resolve(new Response(parsed.body, { status: parsed.status, headers: { "content-type": "application/json" } }));
         }
         const headers = new Headers(options && options.headers);
         headers.set("x-forumer-token", accessToken);
@@ -125,133 +154,305 @@
         if (!response.ok) throw new Error(data.error || "The phone could not finish that.");
         return data;
       }
+      function when(ms) {
+        if (!ms) return "";
+        const delta = Date.now() - ms;
+        if (delta < 60 * 60 * 1000) return Math.max(1, Math.round(delta / 60000)) + "m";
+        if (delta < 48 * 60 * 60 * 1000) return Math.round(delta / 3600000) + "h";
+        return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      }
       function repliesFor(id) {
-        return (feed?.replies || []).filter((reply) => reply.root === id || reply.parent === id);
+        return (feed && feed.replies || []).filter((reply) => reply.root === id);
+      }
+      function topics() {
+        const all = (feed && feed.topics) || [];
+        const text = query.trim().toLowerCase();
+        return all.filter((topic) => {
+          if (domain && !(topic.domains || []).includes(domain)) return false;
+          if (!text) return true;
+          return (topic.title + " " + topic.body + " " + (topic.domains || []).join(" ")).toLowerCase().includes(text);
+        });
+      }
+      function knownDomains() {
+        const seen = [];
+        for (const topic of (feed && feed.topics) || []) {
+          for (const name of topic.domains || []) if (!seen.includes(name)) seen.push(name);
+        }
+        for (const name of ["general", "logos", "privacy"]) if (!seen.includes(name)) seen.push(name);
+        return seen.slice(0, 16);
+      }
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+      }
+      function show(next) {
+        view = next;
+        home.hidden = next !== "home";
+        thread.hidden = next !== "thread";
+        compose.hidden = next !== "compose";
+        newTopic.hidden = next !== "home";
+        title.textContent = next === "home" ? "home" : next === "compose" ? "new topic" : "topic";
+      }
+      function renderHome() {
+        show("home");
+        home.innerHTML = "";
+        const signing = profile();
+        const who = el("div", "card");
+        who.append(el("p", "muted", "signing as"));
+        const choices = el("div", "row");
+        for (const option of [["persona", "persona"], ["alias", "alias"], ["anonymous", "anonymous"]]) {
+          const button = el("button", signing.disclosure === option[0] ? "pressed" : "", option[1]);
+          button.type = "button";
+          button.addEventListener("click", () => { save({ ...profile(), disclosure: option[0] }); renderHome(); });
+          choices.append(button);
+        }
+        who.append(choices);
+        if (signing.disclosure === "alias") {
+          const input = el("input");
+          input.type = "text";
+          input.maxLength = 32;
+          input.value = signing.alias || "";
+          input.placeholder = "Ada";
+          input.addEventListener("change", () => save({ ...profile(), alias: input.value }));
+          const label = el("label", "", "name");
+          who.append(label, input);
+        }
+        who.append(el("p", "muted", signing.disclosure === "anonymous"
+          ? "The post shows Anonymous. Stamping it takes longer."
+          : signing.disclosure === "alias"
+            ? "The post shows the name you type."
+            : "The post shows this phone's persona."));
+        home.append(who);
+
+        const search = el("input");
+        search.type = "search";
+        search.placeholder = "Search topics";
+        search.value = query;
+        search.addEventListener("input", () => { query = search.value; renderList(); });
+        home.append(search);
+
+        const chips = el("div", "chips");
+        const all = el("button", domain ? "" : "pressed", "all");
+        all.type = "button";
+        all.addEventListener("click", () => { domain = ""; renderHome(); });
+        chips.append(all);
+        for (const name of knownDomains()) {
+          const chip = el("button", domain === name ? "pressed" : "", "#" + name);
+          chip.type = "button";
+          chip.addEventListener("click", () => { domain = domain === name ? "" : name; renderHome(); });
+          chips.append(chip);
+        }
+        home.append(chips);
+        if (domain) {
+          const follows = followed();
+          const on = follows.includes(domain);
+          const follow = el("button", "", on ? "following #" + domain : "follow #" + domain);
+          follow.type = "button";
+          follow.addEventListener("click", () => {
+            const next = followed().filter((item) => item !== domain);
+            if (!on) next.push(domain);
+            setFollowed(next);
+            renderHome();
+          });
+          home.append(follow);
+        }
+        const list = el("div");
+        list.id = "list";
+        home.append(list);
+        renderList();
       }
       function renderList() {
-        thread.hidden = true;
-        list.hidden = false;
-        const topics = feed?.topics || [];
+        const list = document.querySelector("#list");
+        if (!list) return;
         list.innerHTML = "";
-        if (!topics.length) {
-          const empty = document.createElement("p");
-          empty.className = "muted";
-          empty.textContent = feed?.error || "No topics from the last day yet.";
-          list.appendChild(empty);
-          return;
-        }
-        for (const topic of topics) {
-          const button = document.createElement("button");
-          button.className = "card topic";
-          button.innerHTML = `<h2></h2><p class="muted"></p>`;
-          button.querySelector("h2").textContent = topic.title || "Untitled";
-          button.querySelector("p").textContent = topic.author || "";
+        const rows = topics();
+        const note = el("p", "muted");
+        if (feed && feed.error) note.textContent = feed.error;
+        else if (!rows.length && feed && feed.syncing) note.textContent = "Catching up with the public forum…";
+        else if (!rows.length) note.textContent = domain ? "Nothing in #" + domain + " yet." : "No topics yet. Start one with new topic.";
+        else note.textContent = rows.length + (rows.length === 1 ? " topic" : " topics") + (feed && feed.syncing ? " · still catching up" : "");
+        list.append(note);
+        const watch = followed();
+        const ordered = watch.length ? [...rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name))), ...rows.filter((topic) => !(topic.domains || []).some((name) => watch.includes(name)))] : rows;
+        for (const topic of ordered) {
+          const button = el("button", "card topic");
+          button.type = "button";
+          button.append(el("h2", "", topic.title || "Untitled"));
+          const count = repliesFor(topic.id).length;
+          button.append(el("p", "muted", [topic.author || "", when(topic.timestampMs), count ? count + (count === 1 ? " comment" : " comments") : ""].filter(Boolean).join(" · ")));
+          if ((topic.domains || []).length) button.append(el("p", "muted", topic.domains.map((name) => "#" + name).join("  ")));
+          if (topic.body) button.append(el("p", "", topic.body.length > 140 ? topic.body.slice(0, 140) + "…" : topic.body));
           button.addEventListener("click", () => openTopic(topic.id));
-          list.appendChild(button);
+          list.append(button);
         }
       }
       function openTopic(id) {
         openId = id;
-        const topic = (feed?.topics || []).find((item) => item.id === id);
+        parentId = id;
+        const topic = ((feed && feed.topics) || []).find((item) => item.id === id);
         if (!topic) return;
-        list.hidden = true;
-        thread.hidden = false;
-        const signing = profile();
+        show("thread");
+        title.textContent = topic.title || "topic";
         thread.innerHTML = "";
-        const back = document.createElement("button");
-        back.className = "back";
-        back.textContent = "All topics";
-        back.addEventListener("click", () => {
-          openId = null;
-          renderList();
-        });
-        const card = document.createElement("article");
-        card.className = "card";
-        card.innerHTML = `<h2></h2><p></p><p class="muted"></p>`;
-        card.querySelector("h2").textContent = topic.title || "Untitled";
-        card.querySelector("p").textContent = topic.body || "";
-        card.querySelector(".muted").textContent = topic.author || "";
+        const back = el("button", "back", "home");
+        back.type = "button";
+        back.addEventListener("click", () => { openId = null; renderHome(); });
+        const card = el("article", "card");
+        card.append(el("h2", "", topic.title || "Untitled"));
+        card.append(el("p", "muted", [topic.author || "", when(topic.timestampMs), (topic.domains || []).map((name) => "#" + name).join(" ")].filter(Boolean).join(" · ")));
+        if (topic.body) card.append(el("p", "preview", topic.body));
         thread.append(back, card);
-        for (const reply of repliesFor(id)) {
-          const item = document.createElement("article");
-          item.className = "card";
-          item.innerHTML = `<p></p><p class="muted"></p>`;
-          item.querySelector("p").textContent = reply.body;
-          item.querySelector(".muted").textContent = reply.author || "";
-          thread.appendChild(item);
+        const tops = repliesFor(id).filter((reply) => reply.parent === id).sort((a, b) => a.timestampMs - b.timestampMs);
+        if (!tops.length) thread.append(el("p", "muted", "No comments yet."));
+        for (const reply of tops) thread.append(replyCard(reply, id));
+        thread.append(replyForm(topic));
+      }
+      function replyCard(reply, rootId) {
+        const item = el("article", "card");
+        item.append(el("p", "muted", (reply.author || "") + " · " + when(reply.timestampMs)));
+        item.append(el("p", "preview", reply.body || ""));
+        const answer = el("button", "", parentId === reply.id ? "commenting on the topic instead" : "reply");
+        answer.type = "button";
+        answer.addEventListener("click", () => { parentId = parentId === reply.id ? rootId : reply.id; openTopic(rootId); });
+        item.append(answer);
+        const nested = repliesFor(rootId).filter((child) => child.parent === reply.id);
+        for (const child of nested) {
+          const sub = el("div", "nested");
+          sub.append(el("p", "muted", (child.author || "") + " · " + when(child.timestampMs)));
+          sub.append(el("p", "preview", child.body || ""));
+          item.append(sub);
         }
-        const form = document.createElement("form");
-        form.className = "card";
-        form.innerHTML = `
-          <label for="body">Comment</label>
-          <textarea id="body" required></textarea>
-          <label for="as">Sign as</label>
-          <select id="as">
-            <option value="persona">Persona</option>
-            <option value="alias">A name</option>
-            <option value="anonymous">Anonymous</option>
-          </select>
-          <label for="alias">Name</label>
-          <input id="alias" type="text" maxlength="32" />
-          <p class="error" id="form-error"></p>
-          <div class="row"><button class="primary" type="submit">Send</button></div>
-        `;
-        form.querySelector("#as").value = signing.disclosure || "persona";
-        form.querySelector("#alias").value = signing.alias || "";
+        return item;
+      }
+      function replyForm(topic) {
+        const signing = profile();
+        const form = el("form", "card");
+        form.append(el("label", "", parentId && parentId !== topic.id ? "Reply to that comment" : "Comment"));
+        const body = el("textarea");
+        body.required = true;
+        form.append(body);
+        const error = el("p", "error", "");
+        const button = el("button", "primary", "Send");
+        button.type = "submit";
+        form.append(error, button);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          const error = form.querySelector("#form-error");
-          const button = form.querySelector("button");
           const current = profile();
-          const disclosure = form.querySelector("#as").value;
-          const alias = form.querySelector("#alias").value;
-          save({ ...current, disclosure, alias });
-          error.textContent = "";
           button.disabled = true;
-          button.textContent = "Sending…";
+          button.textContent = current.disclosure === "anonymous" ? "Stamping…" : "Sending…";
+          error.textContent = "";
           try {
-            await api("/api/reply", {
+            const response = await api("/api/reply", {
               method: "POST",
-              headers: { "content-type": "application/json" },
               body: JSON.stringify({
-                body: form.querySelector("#body").value,
+                body: body.value,
                 root: topic.id,
-                parent: topic.id,
+                parent: parentId || topic.id,
                 seed: current.seed,
-                disclosure,
-                alias,
+                disclosure: current.disclosure,
+                alias: current.alias,
+                showFingerprint: current.showFingerprint,
               }),
-            }).then(async (response) => {
-              const data = await response.json().catch(() => ({}));
-              if (!response.ok) throw new Error(data.error || "logos.dev did not take the comment.");
             });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "logos.dev did not take the comment.");
             await load(true);
-            openTopic(id);
+            openTopic(topic.id);
           } catch (err) {
             error.textContent = err instanceof Error ? err.message : "The comment was not sent.";
             button.disabled = false;
             button.textContent = "Send";
           }
         });
-        thread.appendChild(form);
+        return form;
+      }
+      function renderCompose() {
+        show("compose");
+        compose.innerHTML = "";
+        const back = el("button", "back", "home");
+        back.type = "button";
+        back.addEventListener("click", () => renderHome());
+        const form = el("form", "card");
+        const titleInput = el("input");
+        titleInput.type = "text";
+        titleInput.required = true;
+        titleInput.maxLength = 200;
+        titleInput.placeholder = "What do you want to ask or share?";
+        const body = el("textarea");
+        body.placeholder = "Add details. This can be empty.";
+        const domains = el("input");
+        domains.type = "text";
+        domains.placeholder = "privacy, campus";
+        domains.value = domain || "";
+        const error = el("p", "error", "");
+        const button = el("button", "primary", "post");
+        button.type = "submit";
+        form.append(el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains · up to 3"), domains, error, button);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const current = profile();
+          if (current.disclosure === "alias" && !current.alias.trim()) {
+            error.textContent = "Type a name first, or post as a persona.";
+            return;
+          }
+          button.disabled = true;
+          button.textContent = "signing…";
+          error.textContent = "";
+          try {
+            const response = await api("/api/topic", {
+              method: "POST",
+              body: JSON.stringify({
+                title: titleInput.value,
+                body: body.value,
+                domains: domains.value,
+                seed: current.seed,
+                disclosure: current.disclosure,
+                alias: current.alias,
+                showFingerprint: current.showFingerprint,
+              }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "logos.dev did not take the topic.");
+            await load(true);
+            renderHome();
+          } catch (err) {
+            error.textContent = err instanceof Error ? err.message : "The topic was not sent.";
+            button.disabled = false;
+            button.textContent = "post";
+          }
+        });
+        compose.append(back, form);
       }
       async function load(force) {
         const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
         status.textContent = explain(state.state === "ready"
-          ? "This phone can read the public forum and send comments."
+          ? "This phone is on the public forum."
           : state.state === "limited"
             ? "This phone has a partial connection to logos.dev."
             : (state.detail || "Connecting to logos.dev from this phone…"));
         feed = await getJson(force ? "/api/feed?force=1" : "/api/feed");
-        if (feed.error) status.textContent = feed.error;
-        if (openId) openTopic(openId);
-        else renderList();
+        if (feed.error) status.textContent = explain(feed.error);
+        const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        const signature = view + "|" + (openId || "") + "|" + ((feed.topics || []).length) + "|" + ((feed.replies || []).length) + "|" + domain;
+        if (typing || signature === load.painted) return;
+        load.painted = signature;
+        if (view === "thread" && openId) openTopic(openId);
+        else if (view === "compose") return;
+        else if (home.querySelector("#list")) renderList();
+        else renderHome();
       }
+      newTopic.addEventListener("click", () => renderCompose());
       (async function start() {
         let last = "Connecting to logos.dev from this phone…";
         for (let attempt = 0; attempt < 8; attempt++) {
           try {
             await load(false);
+            const timer = setInterval(async () => {
+              polls += 1;
+              try { await load(polls % 8 === 0); } catch {}
+            }, 4000);
             return;
           } catch (error) {
             last = explain(error instanceof Error ? error.message : "Could not reach logos.dev.");

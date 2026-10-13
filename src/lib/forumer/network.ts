@@ -20,6 +20,8 @@ import {
   type ForumerPost,
   assertFresh,
   base64ToBytes,
+  authorDisplay,
+  encodeWire,
   fingerprint,
   parseWire,
   placementProblem,
@@ -48,10 +50,14 @@ function storePeers(): string[] {
   return STORE_PEERS;
 }
 
-const LOOKBACK_MS = 24 * 60 * 60 * 1000 - 60_000;
-const CACHE_MS = 20_000;
+const STORE_LOOKBACK_MS = 24 * 60 * 60 * 1000 - 60_000;
+const LIVE_WINDOW_MS = 48 * 60 * 60 * 1000;
+const HISTORY_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
+const SHORT_ID_LENGTH = 16;
+const MAX_DIGEST_IDS = 512;
+const MAX_ANSWER = 24;
 const DIAL_TIMEOUT_MS = 12_000;
-const QUERY_TIMEOUT_MS = 12_000;
+const STORE_BUDGET_MS = 10_000;
 
 const routingInfo = {
   clusterId: CLUSTER_ID,
@@ -59,14 +65,18 @@ const routingInfo = {
   pubsubTopic: PUBSUB_TOPIC,
 };
 
-type CacheEntry = {
-  at: number;
-  feed: FeedResponse;
-  posts: ForumerPost[];
-};
-
 let booting: Promise<LightNode> | null = null;
-let cache: CacheEntry | null = null;
+let forumLoop: Promise<void> | null = null;
+let storeLoaded: Promise<void> | null = null;
+let resolveStoreLoaded: (() => void) | null = null;
+const held = new Map<string, ForumerPost>();
+const seenOnWire = new Map<string, number>();
+let lastDigestMs = 0;
+let lastRangeAnswerMs = 0;
+let lastRangeSendMs = 0;
+let historyFloor = 0;
+let historyTarget = 0;
+let syncingUntil = 0;
 const personaHits = new Map<string, number[]>();
 
 function personaAllowed(author: string): boolean {
@@ -157,6 +167,15 @@ function statusDetail(store: boolean, lightPush: boolean): string {
   return "No logos.dev peer is connected from this computer.";
 }
 
+function shortId(id: string): string {
+  return id.slice(0, SHORT_ID_LENGTH);
+}
+
+function remember(post: ForumerPost) {
+  held.set(post.id, post);
+  seenOnWire.set(post.id, Date.now());
+}
+
 function readPayload(payload: Uint8Array, nowMs: number): ForumerPost | null {
   try {
     const post = parseWire(payload);
@@ -169,66 +188,230 @@ function readPayload(payload: Uint8Array, nowMs: number): ForumerPost | null {
   }
 }
 
-async function queryStore(waku: LightNode, nowMs: number): Promise<ForumerPost[]> {
+function postsIn(sinceMs: number, untilMs = 0): ForumerPost[] {
+  return [...held.values()]
+    .filter((post) => post.timestampMs >= sinceMs && (untilMs === 0 || post.timestampMs < untilMs))
+    .sort((a, b) => b.timestampMs - a.timestampMs);
+}
+
+function oldestTimestamp(): number {
+  let oldest = 0;
+  for (const post of held.values()) {
+    if (oldest === 0 || post.timestampMs < oldest) oldest = post.timestampMs;
+  }
+  return oldest;
+}
+
+type DigestMessage = { since: number; until: number; have: string[]; oldest: number };
+
+function readDigest(value: unknown, ranged: boolean): DigestMessage | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (record.v !== 1 || typeof record.since !== "number" || !Array.isArray(record.have)) return null;
+  if (record.have.length > MAX_DIGEST_IDS || record.have.some((id) => typeof id !== "string" || !/^[0-9a-f]{16}$/.test(id))) return null;
+  const until = ranged ? record.until : 0;
+  if (ranged && (typeof until !== "number" || until <= record.since)) return null;
+  const oldest = !ranged && typeof record.oldest === "number" && record.oldest > 0 ? record.oldest : 0;
+  return { since: record.since, until: typeof until === "number" ? until : 0, have: record.have, oldest };
+}
+
+function utf8Json(value: unknown): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(value));
+}
+
+async function publishBytes(waku: LightNode, bytes: Uint8Array): Promise<boolean> {
+  if (!waku.lightPush) return false;
+  try {
+    await waitForRemotePeer(waku, [Protocols.LightPush], 4_000);
+  } catch {
+    return false;
+  }
+  const encoder = createEncoder({ contentTopic: CONTENT_TOPIC, routingInfo: routing(), ephemeral: false });
+  const result = await waku.lightPush.send(encoder, { payload: bytes });
+  return result.successes.length > 0;
+}
+
+async function resend(waku: LightNode, post: ForumerPost) {
+  const seen = seenOnWire.get(post.id) ?? 0;
+  if (Date.now() - seen < 30_000) return;
+  seenOnWire.set(post.id, Date.now());
+  await publishBytes(waku, encodeWire(post)).catch(() => undefined);
+}
+
+function answerDigest(waku: LightNode, digest: DigestMessage, ranged: boolean) {
+  const now = Date.now();
+  const since = ranged ? digest.since : Math.max(digest.since, now - LIVE_WINDOW_MS);
+  const until = ranged ? digest.until : 0;
+  const have = new Set(digest.have);
+  const missing = postsIn(since, until)
+    .filter((post) => !have.has(shortId(post.id)))
+    .slice(0, MAX_ANSWER);
+  for (const post of missing) void resend(waku, post);
+  if (!ranged && digest.oldest > 0 && digest.oldest < now && (historyTarget === 0 || digest.oldest < historyTarget)) {
+    historyTarget = digest.oldest;
+  }
+  const known = new Set(postsIn(Math.max(digest.since, now - 2 * LIVE_WINDOW_MS)).map((post) => shortId(post.id)));
+  const unknown = digest.have.some((id) => !known.has(id));
+  if (!ranged && unknown && now - lastDigestMs > 8_000) void sendDigest(waku, "prompted");
+}
+
+function acceptWire(payload: Uint8Array, live: boolean) {
+  const nowMs = Date.now();
+  const post = readPayload(payload, nowMs);
+  if (post) {
+    remember(post);
+    return;
+  }
+  if (!live) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(payload));
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object") return;
+  const record = parsed as Record<string, unknown>;
+  if (record.t === "digest") {
+    const digest = readDigest(record, false);
+    if (digest) {
+      void node().then((waku) => answerDigest(waku, digest, false)).catch(() => undefined);
+    }
+  } else if (record.t === "range") {
+    const digest = readDigest(record, true);
+    if (digest && Date.now() - lastRangeAnswerMs > 3_000) {
+      lastRangeAnswerMs = Date.now();
+      void node().then((waku) => answerDigest(waku, digest, true)).catch(() => undefined);
+    }
+  }
+}
+
+async function sendDigest(waku: LightNode, _why: string) {
+  const now = Date.now();
+  if (now - lastDigestMs < 5_000) return;
+  const since = now - LIVE_WINDOW_MS;
+  const listed = postsIn(since).slice(0, MAX_DIGEST_IDS);
+  const oldest = oldestTimestamp();
+  const digest: { have: string[]; oldest?: number; since: number; t: "digest"; v: 1 } = {
+    have: listed.map((post) => shortId(post.id)),
+    since: listed.length === MAX_DIGEST_IDS ? Math.max(since, listed[listed.length - 1]?.timestampMs ?? since) : since,
+    t: "digest",
+    v: 1,
+  };
+  if (oldest > 0) digest.oldest = oldest;
+  lastDigestMs = now;
+  await publishBytes(waku, utf8Json(digest));
+}
+
+async function sendRange(waku: LightNode) {
+  const now = Date.now();
+  if (historyTarget === 0 || historyTarget >= historyFloor || now - lastRangeSendMs < 12_000) return;
+  const until = historyFloor;
+  const since = Math.max(historyTarget, until - HISTORY_SPAN_MS);
+  const listed = postsIn(since, until).slice(0, MAX_DIGEST_IDS);
+  lastRangeSendMs = now;
+  historyFloor = since;
+  await publishBytes(waku, utf8Json({ have: listed.map((post) => shortId(post.id)), since, t: "range", until, v: 1 }));
+}
+
+async function queryStore(waku: LightNode, nowMs: number) {
   if (!waku.store) throw new ForumerError("The Forumer relay has no store client.", 503);
   const decoder = createDecoder(CONTENT_TOPIC, routing());
-  const posts: ForumerPost[] = [];
-  const seen = new Set<string>();
-  const query = (async () => {
-    for await (const batch of waku.store.queryGenerator([decoder], {
-      timeStart: new Date(nowMs - LOOKBACK_MS),
-      paginationForward: false,
-      paginationLimit: 80,
-    })) {
-      const messages = await Promise.all(batch);
-      for (const message of messages) {
-        if (!message?.payload) continue;
-        const post = readPayload(message.payload, nowMs);
-        if (!post || seen.has(post.id)) continue;
-        seen.add(post.id);
-        posts.push(post);
-      }
-      if (posts.length >= 240) break;
+  const deadline = Date.now() + STORE_BUDGET_MS;
+  let pages = 0;
+  for await (const batch of waku.store.queryGenerator([decoder], {
+    timeStart: new Date(nowMs - STORE_LOOKBACK_MS),
+    paginationForward: false,
+    paginationLimit: 100,
+  })) {
+    const messages = await Promise.all(batch);
+    for (const message of messages) {
+      if (message?.payload) acceptWire(message.payload, false);
     }
-  })();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ForumerError("The logos.dev store node did not answer in time.", 504)), QUERY_TIMEOUT_MS);
-  });
-  try {
-    await Promise.race([query, timeout]);
-  } finally {
-    clearTimeout(timer);
+    pages += 1;
+    if (pages >= 8 || Date.now() > deadline) break;
   }
-  return posts;
+}
+
+async function listen(waku: LightNode) {
+  if (!waku.filter) return;
+  const decoder = createDecoder(CONTENT_TOPIC, routing());
+  try {
+    await waitForRemotePeer(waku, [Protocols.Filter], 4_000);
+  } catch {
+    return;
+  }
+  await waku.filter.subscribe(decoder, (message) => {
+    if (message.payload) acceptWire(message.payload, true);
+  });
+}
+
+function forumWork(waku: LightNode): Promise<void> {
+  if (!storeLoaded) {
+    storeLoaded = new Promise((resolve) => {
+      resolveStoreLoaded = resolve;
+    });
+  }
+  if (forumLoop) return forumLoop;
+  syncingUntil = Date.now() + 28_000;
+  historyFloor = Date.now() - LIVE_WINDOW_MS;
+  forumLoop = (async () => {
+    try {
+      await queryStore(waku, Date.now());
+    } catch (error) {
+      console.warn("forumer store query", error);
+    } finally {
+      resolveStoreLoaded?.();
+    }
+    await listen(waku).catch(() => undefined);
+    await sendDigest(waku, "joined").catch(() => undefined);
+    const followUp = setTimeout(() => {
+      void sendDigest(waku, "follow-up").catch(() => undefined);
+    }, 8_000);
+    const history = setInterval(() => {
+      void sendRange(waku).catch(() => undefined);
+      if (Date.now() - lastDigestMs > 60_000) void sendDigest(waku, "periodic").catch(() => undefined);
+    }, 15_000);
+    followUp.unref?.();
+    history.unref?.();
+  })();
+  return forumLoop;
+}
+
+export function startForumSync(): Promise<void> {
+  return node()
+    .then((waku) => forumWork(waku))
+    .catch((error: unknown) => {
+      console.warn("forumer sync", error);
+    });
 }
 
 function toFeed(posts: ForumerPost[], nowMs: number, error?: string): FeedResponse {
+  const topicIds = new Set<string>();
   const topics = posts
     .filter((post) => post.kind === "post")
     .sort((a, b) => b.timestampMs - a.timestampMs)
-    .slice(0, 40)
-    .map(toFeedTopic);
+    .slice(0, 120)
+    .map((post) => {
+      topicIds.add(post.id);
+      return toFeedTopic(post);
+    });
   const replies = posts
-    .filter((post) => post.kind === "reply")
+    .filter((post) => post.kind === "reply" && (topicIds.size === 0 || topicIds.has(post.root)))
     .sort((a, b) => a.timestampMs - b.timestampMs)
-    .slice(-200)
+    .slice(-800)
     .map(toFeedReply);
-  const status = error ? "unreachable" : topics.length === 0 && replies.length === 0 ? "empty" : "ok";
-  return { status, error, fetchedAt: nowMs, topics, replies };
+  const status = error && topics.length === 0 && replies.length === 0 ? "unreachable" : topics.length === 0 && replies.length === 0 ? "empty" : "ok";
+  return { status, error: status === "unreachable" ? error : undefined, syncing: Date.now() < syncingUntil, fetchedAt: nowMs, topics, replies };
 }
 
 export async function getFeed(force = false): Promise<FeedResponse> {
   const nowMs = Date.now();
-  if (!force && cache && nowMs - cache.at < (cache.feed.status === "unreachable" ? 5_000 : CACHE_MS)) {
-    return cache.feed;
-  }
   try {
     const waku = await node();
-    const posts = await queryStore(waku, nowMs);
-    const feed = toFeed(posts, nowMs);
-    cache = { at: nowMs, feed, posts };
-    return feed;
+    const work = forumWork(waku);
+    if (force && nowMs - lastDigestMs > 5_000) void sendDigest(waku, "catch-up");
+    await Promise.race([storeLoaded ?? work, new Promise((resolve) => setTimeout(resolve, STORE_BUDGET_MS + 2_000))]);
+    return toFeed([...held.values()], Date.now());
   } catch (error) {
     const message =
       error instanceof ForumerError
@@ -236,50 +419,49 @@ export async function getFeed(force = false): Promise<FeedResponse> {
         : error instanceof Error && error.message
           ? `Could not reach a logos.dev store node. ${error.message}`
           : "Could not reach a logos.dev store node.";
-    const feed = toFeed([], nowMs, message);
-    cache = { at: nowMs, feed, posts: [] };
-    return feed;
+    return toFeed([...held.values()], nowMs, message);
   }
+}
+
+async function deliver(post: ForumerPost, bytes: Uint8Array): Promise<{ id: string; author: string }> {
+  const author = fingerprintOf(post);
+  if (!personaAllowed(author)) {
+    throw new ForumerError("That persona has sent enough through this phone for an hour.", 429);
+  }
+  const waku = await node();
+  remember(post);
+  const sent = await publishBytes(waku, bytes);
+  if (!sent) throw new ForumerError("The message was signed, but logos.dev did not take it.", 502);
+  notePersona(author);
+  return { id: post.id, author: authorDisplay(post) };
 }
 
 export async function publishReply(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string }> {
   const bytes = base64ToBytes(wireBase64);
   const post = parseWire(bytes);
   if (post.kind !== "reply") throw new ForumerError("This page sends comments, not new topics.");
-  if (post.forum !== FORUM) throw new ForumerError("Comments from here go to the public forum.");
+  checked(post, nowMs);
+  const parent = held.get(post.parent);
+  const placement = placementProblem(post, parent);
+  if (placement) throw new ForumerError(placement);
+  return deliver(post, bytes);
+}
+
+export async function publishTopic(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string }> {
+  const bytes = base64ToBytes(wireBase64);
+  const post = parseWire(bytes);
+  if (post.kind !== "post") throw new ForumerError("A topic needs a title.");
+  checked(post, nowMs);
+  return deliver(post, bytes);
+}
+
+function checked(post: ForumerPost, nowMs: number) {
+  if (post.forum !== FORUM) throw new ForumerError("This phone posts to the public forum.");
   if (post.disclosure !== "persona" && post.disclosure !== "alias" && post.disclosure !== "anonymous") {
-    throw new ForumerError("That comment does not say how it is signed.");
+    throw new ForumerError("That message does not say how it is signed.");
   }
   verifyPost(post);
   assertFresh(post.timestampMs, nowMs);
-  const parent = cache?.posts.find((item) => item.id === post.parent);
-  const placement = placementProblem(post, parent);
-  if (placement) throw new ForumerError(placement);
-  const author = fingerprintOf(post);
-  if (!personaAllowed(author)) {
-    throw new ForumerError("That persona has sent enough comments through this relay for an hour.", 429);
-  }
-
-  const waku = await node();
-  if (!waku.lightPush) throw new ForumerError("The Forumer relay has no way to send yet.", 503);
-  try {
-    await waitForRemotePeer(waku, [Protocols.LightPush], DIAL_TIMEOUT_MS);
-  } catch {
-    throw new ForumerError("No logos.dev peer is ready to take a comment. Try again in a moment.", 503);
-  }
-  const encoder = createEncoder({
-    contentTopic: CONTENT_TOPIC,
-    routingInfo: routing(),
-    ephemeral: false,
-  });
-  const result = await waku.lightPush.send(encoder, { payload: bytes });
-  if (result.successes.length === 0) {
-    const reason = result.failures[0]?.error ?? "no peer accepted the comment";
-    throw new ForumerError(`The comment was signed, but logos.dev did not take it (${reason}).`, 502);
-  }
-  notePersona(author);
-  cache = null;
-  return { id: post.id, author };
 }
 
 function fingerprintOf(post: ForumerPost): string {

@@ -3,8 +3,8 @@ import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { bytesToBase64, ForumerError, fromHex, signPersonaReply, type Disclosure } from "@/lib/forumer/codec";
-import { getFeed, getRelayStatus, publishReply } from "@/lib/forumer/network";
+import { bytesToBase64, ForumerError, fromHex, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
+import { getFeed, getRelayStatus, publishReply, publishTopic, startForumSync } from "@/lib/forumer/network";
 
 try {
   setServers(["8.8.8.8", "1.1.1.1"]);
@@ -90,34 +90,57 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     send(response, 200, await getFeed(url.searchParams.get("force") === "1"));
     return;
   }
-  if (request.method === "POST" && url.pathname === "/api/reply") {
+  if (request.method === "POST" && (url.pathname === "/api/reply" || url.pathname === "/api/topic")) {
     const parsed = JSON.parse(await readBody(request)) as {
+      title?: unknown;
       body?: unknown;
+      domains?: unknown;
       root?: unknown;
       parent?: unknown;
       seed?: unknown;
       disclosure?: unknown;
       alias?: unknown;
+      showFingerprint?: unknown;
     };
-    if (typeof parsed.body !== "string" || typeof parsed.root !== "string" || typeof parsed.parent !== "string") {
-      throw new ForumerError("A comment needs a topic and some text.");
-    }
     if (typeof parsed.seed !== "string" || !/^[0-9a-f]{64}$/.test(parsed.seed)) {
       throw new ForumerError("The signing key on this phone is missing.");
     }
     const disclosure = disclosureOf(parsed.disclosure);
+    const alias = typeof parsed.alias === "string" ? parsed.alias : "";
+    const showFingerprint = disclosure === "persona" ? true : disclosure === "alias" ? parsed.showFingerprint !== false : false;
+    const seed = fromHex(parsed.seed);
+    if (url.pathname === "/api/topic") {
+      if (typeof parsed.title !== "string") throw new ForumerError("A topic needs a title.");
+      const domains = typeof parsed.domains === "string" ? parsed.domains.split(",") : [];
+      const signed = await signPersonaTopic({
+        title: parsed.title,
+        body: typeof parsed.body === "string" ? parsed.body : "",
+        domains,
+        timestampMs: Date.now(),
+        seed,
+        disclosure,
+        alias,
+        showFingerprint,
+        yieldEvery: 4_000,
+      });
+      send(response, 200, await publishTopic(bytesToBase64(signed.wire)));
+      return;
+    }
+    if (typeof parsed.body !== "string" || typeof parsed.root !== "string" || typeof parsed.parent !== "string") {
+      throw new ForumerError("A comment needs a topic and some text.");
+    }
     const signed = await signPersonaReply({
       body: parsed.body,
       root: parsed.root,
       parent: parsed.parent,
       timestampMs: Date.now(),
-      seed: fromHex(parsed.seed),
+      seed,
       disclosure,
-      alias: typeof parsed.alias === "string" ? parsed.alias : "",
-      showFingerprint: disclosure === "persona",
+      alias,
+      showFingerprint,
+      yieldEvery: 4_000,
     });
-    const delivered = await publishReply(bytesToBase64(signed.wire));
-    send(response, 200, delivered);
+    send(response, 200, await publishReply(bytesToBase64(signed.wire)));
     return;
   }
   send(response, 404, { error: "Not found." });
@@ -140,4 +163,5 @@ server.on("error", (error) => {
 });
 server.listen(port, "127.0.0.1", () => {
   console.log(`ForumerMobile listening on ${port}`);
+  void startForumSync();
 });

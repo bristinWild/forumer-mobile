@@ -89,10 +89,11 @@ export type FeedReply = {
 export type FeedResponse = {
   status: "ok" | "empty" | "unreachable";
   error?: string;
+  syncing?: boolean;
   fetchedAt: number;
   topics: FeedTopic[];
   replies: FeedReply[];
-};
+}
 
 export type SignedReply = {
   id: string;
@@ -484,10 +485,7 @@ export function assertFresh(timestampMs: number, nowMs: number): void {
   }
 }
 
-export type SignReplyInput = {
-  body: string;
-  root: string;
-  parent: string;
+type SealInput = {
   timestampMs: number;
   seed: Uint8Array;
   disclosure?: Disclosure;
@@ -499,49 +497,19 @@ export type SignReplyInput = {
   onTried?: (tried: number) => void;
 };
 
-export async function signPersonaReply(input: SignReplyInput): Promise<SignedReply> {
-  const body = input.body.trim();
-  if (!body) throw new ForumerError("Write a comment.");
-  if (byteLength(body) > MAX_BODY_BYTES) throw new ForumerError("That comment is over Forumer's size limit.");
-  if (!isLowerHex(input.root, ID_HEX_LENGTH) || !isLowerHex(input.parent, ID_HEX_LENGTH)) {
-    throw new ForumerError("A comment has to name the topic it answers.");
-  }
-  if (input.timestampMs <= 0) throw new ForumerError("That post has no timestamp.");
-  const disclosure = input.disclosure ?? "persona";
-  const presented = presentation(disclosure, input.alias, input.showFingerprint);
-  const powBits = input.powBits ?? (disclosure === "anonymous" ? ANONYMOUS_POW_BITS : PERSONA_POW_BITS);
-  if (!Number.isInteger(powBits) || powBits < 0 || powBits > 32) throw new ForumerError("Bad proof-of-work setting.");
+export type SignReplyInput = SealInput & {
+  body: string;
+  root: string;
+  parent: string;
+};
 
-  const publicKey = publicKeyFromSeed(input.seed);
-  const nonce = new Uint8Array(NONCE_BYTES);
-  if (input.nonceStart) {
-    if (input.nonceStart.length !== NONCE_BYTES) throw new ForumerError("The nonce is the wrong size.");
-    nonce.set(input.nonceStart);
-  } else {
-    crypto.getRandomValues(nonce);
-  }
+export type SignTopicInput = SealInput & {
+  title: string;
+  body?: string;
+  domains?: string[];
+};
 
-  const draft: ForumerPost = {
-    version: 1,
-    kind: "reply",
-    forum: FORUM,
-    root: input.root,
-    parent: input.parent,
-    title: "",
-    body,
-    domains: [],
-    media: [],
-    timestampMs: input.timestampMs,
-    publicKey,
-    disclosure,
-    alias: presented.alias,
-    showFingerprint: presented.showFingerprint,
-    powBits,
-    nonce,
-    signature: new Uint8Array(64),
-    id: "",
-  };
-
+async function sealPost(draft: ForumerPost, input: SealInput, powBits: number): Promise<SignedReply> {
   const canonical = utf8(canonicalJson(draft));
   const yieldEvery = input.yieldEvery ?? 0;
   let tried = 0;
@@ -563,6 +531,91 @@ export async function signPersonaReply(input: SignReplyInput): Promise<SignedRep
   const again = parseWire(wire);
   verifyPost(again, powBits);
   return { id: draft.id, author: authorDisplay(draft), wire, post: draft };
+}
+
+function signingMaterial(input: SealInput): { presented: { alias: string; showFingerprint: boolean }; powBits: number; publicKey: Uint8Array; nonce: Uint8Array; disclosure: Disclosure } {
+  if (input.timestampMs <= 0) throw new ForumerError("That post has no timestamp.");
+  const disclosure = input.disclosure ?? "persona";
+  const presented = presentation(disclosure, input.alias, input.showFingerprint);
+  const powBits = input.powBits ?? (disclosure === "anonymous" ? ANONYMOUS_POW_BITS : PERSONA_POW_BITS);
+  if (!Number.isInteger(powBits) || powBits < 0 || powBits > 32) throw new ForumerError("Bad proof-of-work setting.");
+  const publicKey = publicKeyFromSeed(input.seed);
+  const nonce = new Uint8Array(NONCE_BYTES);
+  if (input.nonceStart) {
+    if (input.nonceStart.length !== NONCE_BYTES) throw new ForumerError("The nonce is the wrong size.");
+    nonce.set(input.nonceStart);
+  } else {
+    crypto.getRandomValues(nonce);
+  }
+  return { presented, powBits, publicKey, nonce, disclosure };
+}
+
+export async function signPersonaReply(input: SignReplyInput): Promise<SignedReply> {
+  const body = input.body.trim();
+  if (!body) throw new ForumerError("Write a comment.");
+  if (byteLength(body) > MAX_BODY_BYTES) throw new ForumerError("That comment is over Forumer's size limit.");
+  if (!isLowerHex(input.root, ID_HEX_LENGTH) || !isLowerHex(input.parent, ID_HEX_LENGTH)) {
+    throw new ForumerError("A comment has to name the topic it answers.");
+  }
+  const { presented, powBits, publicKey, nonce, disclosure } = signingMaterial(input);
+  return sealPost(
+    {
+      version: 1,
+      kind: "reply",
+      forum: FORUM,
+      root: input.root,
+      parent: input.parent,
+      title: "",
+      body,
+      domains: [],
+      media: [],
+      timestampMs: input.timestampMs,
+      publicKey,
+      disclosure,
+      alias: presented.alias,
+      showFingerprint: presented.showFingerprint,
+      powBits,
+      nonce,
+      signature: new Uint8Array(64),
+      id: "",
+    },
+    input,
+    powBits,
+  );
+}
+
+export async function signPersonaTopic(input: SignTopicInput): Promise<SignedReply> {
+  const title = input.title.trim();
+  if (!title) throw new ForumerError("A topic needs a title.");
+  if (byteLength(title) > 200) throw new ForumerError("That title is over Forumer's size limit.");
+  const body = (input.body ?? "").trim();
+  if (byteLength(body) > MAX_BODY_BYTES) throw new ForumerError("That topic is over Forumer's size limit.");
+  const domains = normalizeDomains(input.domains ?? []);
+  const { presented, powBits, publicKey, nonce, disclosure } = signingMaterial(input);
+  return sealPost(
+    {
+      version: 1,
+      kind: "post",
+      forum: FORUM,
+      root: "",
+      parent: "",
+      title,
+      body,
+      domains: domains.length > 0 ? domains : ["general"],
+      media: [],
+      timestampMs: input.timestampMs,
+      publicKey,
+      disclosure,
+      alias: presented.alias,
+      showFingerprint: presented.showFingerprint,
+      powBits,
+      nonce,
+      signature: new Uint8Array(64),
+      id: "",
+    },
+    input,
+    powBits,
+  );
 }
 
 export function toHex(bytes: Uint8Array): string {
