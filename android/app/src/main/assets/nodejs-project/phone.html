@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
-    <title>forumer</title>
+    <title>Logos Forumer</title>
+    <link rel="icon" href="/logo.png" />
     <style>
       @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
       @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
@@ -26,7 +27,7 @@
         color-scheme: light;
       }
       * { box-sizing: border-box; }
-      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); overflow-x: hidden; overscroll-behavior-y: none; }
       body { font: 15px/1.45 "Chakra Petch", sans-serif; }
       button, input, textarea { font: inherit; color: inherit; }
       button { border: 0; background: transparent; border-radius: 3px; min-height: 40px; padding: 0 12px; }
@@ -40,6 +41,8 @@
       }
       .word { display: flex; align-items: baseline; gap: 8px; padding: 18px 20px 0; }
       .word strong { font-size: 18px; font-weight: 600; }
+      .logo { width: 28px; height: 28px; flex: none; align-self: center; border-radius: 6px; }
+      .topbar .logo { margin-right: 6px; }
       .ver { font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); }
       .search {
         margin: 22px 14px 0; height: 44px; display: flex; align-items: center; gap: 10px;
@@ -75,19 +78,20 @@
       .chip { background: var(--raised); border: 1px solid var(--border-strong); border-radius: 3px; color: var(--text2); min-height: 32px; }
       .chip.selected { background: var(--accent); color: var(--inverse-text); border-color: transparent; }
       .filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: var(--text3); font-family: "Share Tech Mono", monospace; font-size: 12px; margin-bottom: 8px; }
-      .feeds { display: grid; grid-template-columns: 1fr; gap: 40px; }
+      .feeds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+      .feeds > * { min-width: 0; }
       .col-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
       .col-head b { font-weight: 600; }
       .col-head span, .meta { font-family: "Share Tech Mono", monospace; font-size: 12px; color: var(--text3); }
       .rule { height: 1px; background: var(--border); }
       .empty { margin: 20px 0 0; color: var(--text3); }
       .topic { width: 100%; text-align: left; padding: 16px 0; border-bottom: 1px solid var(--border-soft); border-radius: 4px; display: block; }
-      .topic h2 { margin: 0 0 6px; font-size: 17px; font-weight: 500; line-height: 1.15; }
+      .topic h2 { overflow-wrap: anywhere; margin: 0 0 6px; font-size: 17px; font-weight: 500; line-height: 1.15; }
       .topic p { margin: 0; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .topic .meta { margin-top: 6px; }
       .crumb { font-family: "Share Tech Mono", monospace; font-size: 13px; color: var(--text2); background: none; padding: 0; min-height: 0; }
-      .thread-title { margin: 14px 0; font-size: 32px; line-height: 1.05; letter-spacing: -0.6px; font-weight: 700; }
-      .body { white-space: pre-wrap; color: var(--text-body); font-size: 17px; line-height: 1.45; }
+      .thread-title { overflow-wrap: anywhere; margin: 14px 0; font-size: 32px; line-height: 1.05; letter-spacing: -0.6px; font-weight: 700; }
+      .body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-body); font-size: 17px; line-height: 1.45; }
       .reply { padding: 16px 0; border-bottom: 1px solid var(--border-soft); }
       .nested { margin-left: 16px; border-left: 1px solid var(--border); padding-left: 12px; }
       .composer, .sheet {
@@ -120,7 +124,7 @@
         .page { padding: 56px 64px 64px; }
         h1 { font-size: 44px; }
         .thread-title { font-size: 38px; }
-        .feeds { grid-template-columns: 1fr 1fr; column-gap: 48px; }
+        .feeds { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 48px; }
       }
       @media (max-width: 859px) {
         .topbar, .menu { display: flex; }
@@ -130,17 +134,19 @@
         aside { position: fixed; z-index: 20; top: 0; bottom: 0; transform: translateX(-105%); transition: transform 0.16s ease; padding-top: 8px; }
         aside.open { transform: none; }
         .page { padding-top: 20px; }
+        .shell { min-height: calc(100vh - 56px); }
+        .sheet { left: 0; right: 0; top: 0; bottom: 0; transform: none; width: auto; max-height: none; border-radius: 0; border: 0; margin: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
       }
     </style>
   </head>
   <body>
     <header class="topbar">
       <button class="menu" id="menu" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
-      <strong>forumer</strong>
+      <img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong>
     </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><strong>forumer</strong><span class="ver">v0.13.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
+        <div class="word"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong><span class="ver">v0.14.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
