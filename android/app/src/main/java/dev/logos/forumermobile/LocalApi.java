@@ -33,8 +33,7 @@ public final class LocalApi {
         });
     }
 
-    @JavascriptInterface
-    public String request(String method, String path, String body) {
+    private String request(String method, String path, String body) {
         Exception last = null;
         for (int attempt = 0; attempt < 10; attempt++) {
             try {

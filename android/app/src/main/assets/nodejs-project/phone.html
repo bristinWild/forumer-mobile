@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
     <title>Logos Forumer</title>
     <link rel="icon" href="/logo.png" />
     <style>
@@ -42,7 +43,7 @@
       .word { display: flex; align-items: baseline; gap: 8px; padding: 18px 20px 0; }
       .word strong { font-size: 18px; font-weight: 600; }
       .logo { width: 28px; height: 28px; flex: none; align-self: center; border-radius: 6px; }
-      .topbar .logo { margin-right: 6px; }
+      .brand { display: flex; align-items: center; gap: 8px; padding: 0 4px; min-height: 44px; color: var(--text); }
       .ver { font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); }
       .search {
         margin: 22px 14px 0; height: 44px; display: flex; align-items: center; gap: 10px;
@@ -142,11 +143,11 @@
   <body>
     <header class="topbar">
       <button class="menu" id="menu" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
-      <img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong>
+      <button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong></button>
     </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong><span class="ver">v0.15.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
+        <div class="word"><button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong></button><span class="ver">v0.16.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
@@ -643,6 +644,14 @@
         else openDrawer();
       });
       document.querySelector("#close-drawer").addEventListener("click", closeDrawer);
+      for (const brand of document.querySelectorAll("[data-home]")) {
+        brand.addEventListener("click", () => {
+          screen = "home"; openId = null; parentId = null; domain = ""; query = ""; search.value = ""; composer = false;
+          closeDrawer();
+          window.scrollTo(0, 0);
+          paint();
+        });
+      }
       drawerScrim.addEventListener("click", closeDrawer);
       let swipeX = null;
       sidebar.addEventListener("touchstart", (event) => { swipeX = event.touches[0].clientX; }, { passive: true });

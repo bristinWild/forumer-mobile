@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -14,12 +14,13 @@ try {
 
 const port = 17331;
 const token = process.argv[2] ?? "";
-const htmlPath = join(dirname(process.argv[1] ?? "."), "phone.html");
+const projectDir = dirname(process.argv[1] ?? ".");
+const htmlPath = join(projectDir, "phone.html");
 const tokenReady = /^[0-9a-f]{64}$/.test(token);
 if (!tokenReady) console.error("Logos Forumer refused to start without a local access token.");
 
 // Outside nodejs-project, which the app replaces on every update.
-const snapshotPath = join(dirname(process.argv[1] ?? "."), "..", "forumer-posts.json");
+const snapshotPath = join(projectDir, "..", "forumer-posts.json");
 let savedVersion = -1;
 
 function restoreSnapshot() {
@@ -51,10 +52,7 @@ function send(response: ServerResponse, status: number, body: unknown, type = "a
   response.writeHead(status, {
     "content-type": type,
     "cache-control": "no-store",
-    "access-control-allow-origin": "*",
-    "access-control-allow-headers": "x-forumer-token, content-type",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-private-network": "true",
+    "x-content-type-options": "nosniff",
   });
   response.end(payload);
 }
@@ -91,35 +89,32 @@ function authorized(request: IncomingMessage): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+const ASSETS: Record<string, string> = { ".png": "image/png", ".ttf": "font/ttf" };
+
+function serveAsset(pathname: string, response: ServerResponse): boolean {
+  const match = /^\/(logo\.png|fonts\/[A-Za-z0-9-]+\.ttf)$/.exec(pathname);
+  if (!match) return false;
+  try {
+    const file = readFileSync(join(projectDir, match[1]));
+    response.writeHead(200, { "content-type": ASSETS[match[1].slice(-4)], "cache-control": "public, max-age=86400" });
+    response.end(file);
+  } catch {
+    send(response, 404, { error: "Not found." });
+  }
+  return true;
+}
+
 async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
-  if (request.method === "GET" && url.pathname === "/logo.png") {
-    try {
-      const logo = readFileSync(join(dirname(process.argv[1] ?? "."), "logo.png"));
-      response.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=86400" });
-      response.end(logo);
-    } catch {
-      send(response, 404, { error: "Not found." });
-    }
-    return;
-  }
-  if (request.method === "GET" && url.pathname.startsWith("/fonts/")) {
-    const name = url.pathname.slice("/fonts/".length);
-    if (!/^[A-Za-z0-9.-]+$/.test(name)) {
-      send(response, 404, { error: "Not found." });
+  if (request.method === "GET" && serveAsset(url.pathname, response)) return;
+  // Lets the app check this server holds its token before handing the token over.
+  if (request.method === "GET" && url.pathname === "/hello") {
+    const nonce = url.searchParams.get("nonce") ?? "";
+    if (!tokenReady || !/^[0-9a-f]{32}$/.test(nonce)) {
+      send(response, 400, { error: "Not ready." });
       return;
     }
-    try {
-      const font = readFileSync(join(dirname(process.argv[1] ?? "."), "fonts", name));
-      response.writeHead(200, { "content-type": "font/ttf", "cache-control": "public, max-age=86400" });
-      response.end(font);
-    } catch {
-      send(response, 404, { error: "Not found." });
-    }
-    return;
-  }
-  if (request.method === "OPTIONS") {
-    send(response, 204, "");
+    send(response, 200, { proof: createHmac("sha256", token).update(nonce).digest("hex") });
     return;
   }
   if (!tokenReady) {

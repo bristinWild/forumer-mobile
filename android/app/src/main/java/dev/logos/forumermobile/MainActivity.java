@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.WebResourceError;
@@ -24,6 +25,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -34,8 +36,12 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Collections;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 public class MainActivity extends ComponentActivity {
     private static final int PORT = 17331;
@@ -83,7 +89,7 @@ public class MainActivity extends ComponentActivity {
                 showPage(existing);
                 return;
             }
-            String token = newToken();
+            String token = randomHex(32);
             writeText(new File(project, "token"), token);
             writeText(new File(project, "boot.log"), "preparing the phone runtime\n");
             runOnUiThread(() -> {
@@ -135,6 +141,12 @@ public class MainActivity extends ComponentActivity {
             web.addJavascriptInterface(new LocalApi(token, web), "ForumerMobile");
             web.setWebViewClient(new WebViewClient() {
                 @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return !isForumPage(request.getUrl());
+                }
+
+
+                @Override
                 public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                     if (request.isForMainFrame()) {
                         showStatus("The forum page did not load.\n\n" + error.getDescription());
@@ -169,19 +181,33 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
+    // Another app could bind the port first, so the server must prove it holds the token before it gets sent.
     private static boolean pageReady(String token) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + "/").openConnection();
+            String nonce = randomHex(16);
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + "/hello?nonce=" + nonce).openConnection();
             connection.setConnectTimeout(400);
             connection.setReadTimeout(2_000);
-            connection.setRequestProperty("X-Forumer-Token", token);
-            return connection.getResponseCode() == 200;
+            if (connection.getResponseCode() != 200) return false;
+            String body;
+            try (InputStream in = connection.getInputStream()) {
+                body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            String proof = new JSONObject(body).optString("proof", "");
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String expected = toHex(mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), proof.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
             return false;
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static boolean isForumPage(Uri url) {
+        return "http".equals(url.getScheme()) && "127.0.0.1".equals(url.getHost()) && url.getPort() == PORT;
     }
 
     private static String waitingMessage(String log) {
@@ -215,9 +241,13 @@ public class MainActivity extends ComponentActivity {
         return peers;
     }
 
-    private static String newToken() {
-        byte[] bytes = new byte[32];
+    private static String randomHex(int size) {
+        byte[] bytes = new byte[size];
         new SecureRandom().nextBytes(bytes);
+        return toHex(bytes);
+    }
+
+    private static String toHex(byte[] bytes) {
         StringBuilder hex = new StringBuilder(bytes.length * 2);
         for (byte value : bytes) hex.append(String.format("%02x", value & 0xff));
         return hex.toString();
