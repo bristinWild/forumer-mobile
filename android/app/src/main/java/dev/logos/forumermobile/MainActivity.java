@@ -1,9 +1,6 @@
 package dev.logos.forumermobile;
 
-import android.Manifest;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
@@ -17,8 +14,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -55,6 +51,7 @@ public class MainActivity extends ComponentActivity {
     };
     private TextView status;
     private ScrollView statusScroll;
+    private WebView forumView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,9 +67,6 @@ public class MainActivity extends ComponentActivity {
         ViewCompat.requestApplyInsets(root);
         status = findViewById(R.id.status);
         statusScroll = findViewById(R.id.status_scroll);
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
         new Thread(this::boot, "forumer-boot").start();
     }
 
@@ -159,11 +153,38 @@ public class MainActivity extends ComponentActivity {
             ));
             root.addView(web);
             statusScroll.setVisibility(android.view.View.GONE);
+            wireBack(web);
             web.loadUrl(
                     "http://127.0.0.1:" + PORT + "/",
                     Collections.singletonMap("X-Forumer-Token", token)
             );
         });
+    }
+
+    private void wireBack(WebView web) {
+        forumView = web;
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView current = forumView;
+                if (current == null) {
+                    passBack(this);
+                    return;
+                }
+                current.evaluateJavascript(
+                        "(function(){try{return !!(window.forumerBack&&window.forumerBack());}catch(e){return false;}})()",
+                        value -> {
+                            if (!"true".equals(value)) passBack(this);
+                        }
+                );
+            }
+        });
+    }
+
+    private void passBack(OnBackPressedCallback callback) {
+        callback.setEnabled(false);
+        getOnBackPressedDispatcher().onBackPressed();
+        if (!isFinishing()) callback.setEnabled(true);
     }
 
     private void showStatus(String message) {

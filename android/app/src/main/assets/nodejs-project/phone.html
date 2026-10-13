@@ -28,17 +28,17 @@
         color-scheme: light;
       }
       * { box-sizing: border-box; }
-      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); overflow-x: hidden; overscroll-behavior-y: none; }
-      body { font: 15px/1.45 "Chakra Petch", sans-serif; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+      body { font: 15px/1.45 "Chakra Petch", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
       button, input, textarea { font: inherit; color: inherit; }
       button { border: 0; background: transparent; border-radius: 3px; min-height: 40px; padding: 0 12px; }
       button.primary { background: var(--accent); color: var(--inverse-text); font-weight: 600; }
       button.ghost { color: var(--text2); }
       button:disabled { opacity: 0.45; }
-      .shell { min-height: 100vh; display: flex; }
+      .shell { flex: 1; min-height: 0; display: flex; overflow: hidden; }
       aside {
         width: 280px; flex: none; background: var(--sidebar); border-right: 1px solid var(--border);
-        display: flex; flex-direction: column; min-height: 100vh; position: sticky; top: 0; height: 100vh; overflow: auto;
+        display: flex; flex-direction: column; min-height: 0; overflow: hidden;
       }
       .word { display: flex; align-items: baseline; gap: 8px; padding: 18px 20px 0; }
       .word strong { font-size: 18px; font-weight: 600; }
@@ -54,7 +54,7 @@
       .conn { display: flex; gap: 8px; align-items: center; padding: 18px 22px 8px; color: var(--text3); font-family: "Share Tech Mono", monospace; font-size: 12px; }
       .dot { width: 7px; height: 7px; border-radius: 4px; background: var(--sending); flex: none; }
       .dot.live { background: var(--live); }
-      nav { padding: 8px 14px; }
+      nav { padding: 8px 14px; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
       .nav-label { margin: 16px 10px 6px; font-weight: 500; }
       .nav {
         width: 100%; text-align: left; color: var(--text2); display: flex; align-items: center; gap: 10px; padding: 0 10px;
@@ -63,14 +63,15 @@
       .nav small { margin-left: auto; font-family: "Share Tech Mono", monospace; color: var(--text3); }
       .hint { margin: 0 10px 8px; color: var(--text3); font-size: 13px; }
       .account {
-        margin-top: auto; margin: auto 14px 14px; min-height: 56px; display: flex; align-items: center; gap: 8px;
+        margin: 8px 14px 14px; flex: none; min-height: 56px; display: flex; align-items: center; gap: 8px;
         background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 8px;
       }
-      .avatar { width: 32px; height: 32px; border-radius: 3px; background: var(--raised); border: 1px solid var(--border-strong); display: grid; place-items: center; font-weight: 600; }
+      .avatar { width: 32px; height: 32px; border-radius: 3px; background: var(--raised); border: 1px solid var(--border-strong); display: grid; place-items: center; font-weight: 600; flex: none; }
+      .persona { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; padding: 0; background: transparent; text-align: left; color: inherit; }
       .who { min-width: 0; flex: 1; }
       .who b, .who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .who span { font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); font-weight: 400; }
-      main { flex: 1; min-width: 0; }
+      main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
       .page { padding: 28px 20px 88px; }
       .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
       h1 { margin: 0; font-size: 40px; line-height: 1; letter-spacing: -0.9px; font-weight: 700; }
@@ -111,7 +112,7 @@
       .drawer-scrim.open { display: block; }
       .close-drawer { display: none; margin-left: auto; width: 40px; height: 40px; padding: 0; font-size: 22px; color: var(--text2); }
       .topbar {
-        display: none; position: sticky; top: 0; z-index: 12; align-items: center; gap: 4px;
+        display: none; flex: none; z-index: 12; align-items: center; gap: 4px;
         height: 56px; padding: 0 16px 0 4px; background: var(--bg); border-bottom: 1px solid var(--border);
       }
       .topbar strong { font-size: 18px; font-weight: 600; letter-spacing: -0.2px; }
@@ -132,10 +133,10 @@
         .close-drawer { display: block; }
         .word { align-items: center; padding-top: 10px; }
         .menu { place-items: center; }
-        aside { position: fixed; z-index: 20; top: 0; bottom: 0; transform: translateX(-105%); transition: transform 0.16s ease; padding-top: 8px; }
+        aside { position: fixed; z-index: 20; top: 0; bottom: 0; height: auto; transform: translateX(-105%); transition: transform 0.16s ease; padding-top: 8px; }
         aside.open { transform: none; }
         .page { padding-top: 20px; }
-        .shell { min-height: calc(100vh - 56px); }
+        .shell { min-height: 0; }
         .sheet { left: 0; right: 0; top: 0; bottom: 0; transform: none; width: auto; max-height: none; border-radius: 0; border: 0; margin: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
       }
     </style>
@@ -152,8 +153,10 @@
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
         <div class="account">
-          <div class="avatar" id="avatar">?</div>
-          <div class="who"><b id="my-label">persona</b><span id="my-persona"></span></div>
+          <button class="persona" id="persona" type="button" aria-label="Persona settings">
+            <div class="avatar" id="avatar">?</div>
+            <div class="who"><b id="my-label">persona</b><span id="my-persona"></span></div>
+          </button>
           <button class="ghost" id="theme" type="button" aria-label="Theme">☀</button>
         </div>
       </aside>
@@ -184,6 +187,8 @@
       let composer = false;
       let me = { author: "persona", persona: "" };
       let copied = "";
+      let historyReady = false;
+      let restoring = false;
 
       document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
       document.querySelector("#theme").textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
@@ -489,7 +494,7 @@
         const actions = el("div", "filter");
         const cancel = el("button", "ghost", "cancel");
         cancel.type = "button";
-        cancel.addEventListener("click", () => { composer = false; paint(); });
+        cancel.addEventListener("click", dismissComposer);
         const post = el("button", "primary", "post");
         post.type = "submit";
         actions.append(cancel, post);
@@ -501,10 +506,13 @@
           event.preventDefault();
           const current = profile();
           if (current.disclosure === "alias" && !current.alias.trim()) { error.textContent = "set an alias first, in profile"; return; }
-          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => { composer = false; screen = "home"; paint.last = ""; paint(); });
+          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => {
+            if (history.state && history.state.composer && history.state.depth > 0) history.back();
+            else { composer = false; screen = "home"; paint.last = ""; paint(); }
+          });
         });
         const scrim = el("div", "scrim");
-        scrim.addEventListener("click", () => { composer = false; paint(); });
+        scrim.addEventListener("click", dismissComposer);
         document.body.append(scrim, form);
         titleInput.focus();
       }
@@ -529,9 +537,38 @@
         page.append(el("h1", "", title));
         page.append(node);
       }
+      function snapshot() {
+        return { screen, openId, parentId, domain, query, composer: !!composer };
+      }
+      function viewKey(state) {
+        if (!state) return "";
+        return [state.screen, state.openId || "", state.domain || "", state.composer ? "1" : "0"].join("|");
+      }
+      function commitView() {
+        if (!historyReady || restoring) return;
+        const next = snapshot();
+        const depth = history.state && typeof history.state.depth === "number" ? history.state.depth : 0;
+        const changed = viewKey(history.state) !== viewKey(next);
+        const entry = Object.assign({ depth: changed ? depth + 1 : depth }, next);
+        if (changed) history.pushState(entry, "");
+        else history.replaceState(entry, "");
+        if (changed) {
+          const scroller = document.querySelector("main");
+          if (scroller) scroller.scrollTop = 0;
+        }
+      }
+      function dismissComposer() {
+        if (history.state && history.state.composer && history.state.depth > 0) {
+          history.back();
+          return;
+        }
+        composer = false;
+        paint.last = "";
+        paint();
+      }
       function paint() {
         paintChrome();
-        const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement !== search;
+        const typing = !restoring && document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement !== search;
         const signature = [screen, openId || "", parentId || "", domain, query, composer, (feed && feed.topics || []).length, (feed && feed.replies || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, profile().disclosure].join("|");
         if (typing || signature === paint.last) return;
         paint.last = signature;
@@ -571,6 +608,7 @@
         else if (screen === "settings") paintSettings();
         else if (screen === "backup") paintBackup();
         else paintHome();
+        commitView();
       }
       function paintProfile() {
         const signing = profile();
@@ -648,10 +686,49 @@
         brand.addEventListener("click", () => {
           screen = "home"; openId = null; parentId = null; domain = ""; query = ""; search.value = ""; composer = false;
           closeDrawer();
-          window.scrollTo(0, 0);
           paint();
+          const scroller = document.querySelector("main");
+          if (scroller) scroller.scrollTop = 0;
         });
       }
+      document.querySelector("#persona").addEventListener("click", () => {
+        screen = "profile";
+        composer = false;
+        closeDrawer();
+        paint();
+      });
+      window.forumerBack = function () {
+        if (sidebar.classList.contains("open")) {
+          closeDrawer();
+          return true;
+        }
+        if (history.state && history.state.depth > 0) {
+          history.back();
+          return true;
+        }
+        return false;
+      };
+      window.addEventListener("popstate", (event) => {
+        const state = event.state;
+        if (!state || !state.screen) return;
+        restoring = true;
+        screen = state.screen;
+        openId = state.openId || null;
+        parentId = state.parentId || null;
+        domain = state.domain || "";
+        query = state.query || "";
+        composer = !!state.composer;
+        search.value = query;
+        closeDrawer();
+        paint.last = "";
+        paint();
+        restoring = false;
+        const scroller = document.querySelector("main");
+        if (scroller) scroller.scrollTop = 0;
+      });
+      history.replaceState(Object.assign({ depth: 0 }, snapshot()), "");
+      historyReady = true;
+      if (history.scrollRestoration) history.scrollRestoration = "manual";
       drawerScrim.addEventListener("click", closeDrawer);
       let swipeX = null;
       sidebar.addEventListener("touchstart", (event) => { swipeX = event.touches[0].clientX; }, { passive: true });
