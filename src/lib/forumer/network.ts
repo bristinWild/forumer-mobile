@@ -262,7 +262,7 @@ function answerDigest(waku: LightNode, digest: DigestMessage, ranged: boolean) {
   }
   const known = new Set(postsIn(Math.max(digest.since, now - 2 * LIVE_WINDOW_MS)).map((post) => shortId(post.id)));
   const unknown = digest.have.some((id) => !known.has(id));
-  if (!ranged && unknown && now - lastDigestMs > 8_000) void sendDigest(waku, "prompted");
+  if (!ranged && unknown && now - lastDigestMs > 8_000) void sendDigest(waku);
 }
 
 function acceptWire(payload: Uint8Array, live: boolean) {
@@ -295,7 +295,7 @@ function acceptWire(payload: Uint8Array, live: boolean) {
   }
 }
 
-async function sendDigest(waku: LightNode, _why: string) {
+async function sendDigest(waku: LightNode) {
   const now = Date.now();
   if (now - lastDigestMs < 5_000) return;
   const since = now - LIVE_WINDOW_MS;
@@ -449,13 +449,13 @@ function forumWork(waku: LightNode): Promise<void> {
       resolveStoreLoaded?.();
     }
     await listen(waku).catch(() => undefined);
-    await sendDigest(waku, "joined").catch(() => undefined);
+    await sendDigest(waku).catch(() => undefined);
     const followUp = setTimeout(() => {
-      void sendDigest(waku, "follow-up").catch(() => undefined);
+      void sendDigest(waku).catch(() => undefined);
     }, 8_000);
     const history = setInterval(() => {
       void sendRange(waku).catch(() => undefined);
-      if (Date.now() - lastDigestMs > 60_000) void sendDigest(waku, "periodic").catch(() => undefined);
+      if (Date.now() - lastDigestMs > 60_000) void sendDigest(waku).catch(() => undefined);
       if (topicCount() === 0) void queryStore(waku).catch(() => undefined);
     }, 15_000);
     followUp.unref?.();
@@ -534,7 +534,7 @@ export async function getFeed(force = false): Promise<FeedResponse> {
     void node()
       .then((waku) => {
         void forumWork(waku);
-        if (force && Date.now() - lastDigestMs > 5_000) void sendDigest(waku, "catch-up");
+        if (force && Date.now() - lastDigestMs > 5_000) void sendDigest(waku);
       })
       .catch(() => undefined);
     return toFeed([...held.values()], nowMs);
@@ -542,7 +542,7 @@ export async function getFeed(force = false): Promise<FeedResponse> {
   try {
     const waku = await node();
     const work = forumWork(waku);
-    if (force && nowMs - lastDigestMs > 5_000) void sendDigest(waku, "catch-up");
+    if (force && nowMs - lastDigestMs > 5_000) void sendDigest(waku);
     await Promise.race([storeLoaded ?? work, new Promise((resolve) => setTimeout(resolve, 22_000))]);
     return toFeed([...held.values()], Date.now());
   } catch (error) {

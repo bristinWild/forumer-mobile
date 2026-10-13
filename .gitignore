@@ -40,9 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# room relay state
-/data
-
 # Android build output and the Node runtime downloaded by android/build-apk.sh
 /android/.gradle/
 /android/build/
@@ -53,6 +50,8 @@ next-env.d.ts
 /android/local.properties
 /android/release.keystore
 /android/keystore.properties
+*.keystore
+*.jks
 /android/ForumerMobile.apk
 /android/LogosForumer.apk
 

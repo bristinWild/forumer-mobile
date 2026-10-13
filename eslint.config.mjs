@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Android build output and the generated phone bundle.
+    "android/app/build/**",
+    "android/app/src/main/assets/nodejs-project/main.js",
   ]),
 ]);
 
