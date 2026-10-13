@@ -125,7 +125,7 @@
     <button class="menu" id="menu" type="button" aria-label="Menu">≡</button>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><strong>forumer</strong><span class="ver">v0.9.0</span></div>
+        <div class="word"><strong>forumer</strong><span class="ver">v0.10.0</span></div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
@@ -363,7 +363,8 @@
         const followedRows = rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name)));
         const asking = rows.length === 0 && (!feed || feed.syncing);
         const feeds = el("div", "feeds");
-        feeds.append(column("all domains", "newest first", rows, asking ? "asking the store for topics." : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
+        const blocked = feed && feed.error ? feed.error : "";
+        feeds.append(column("all domains", "newest first", rows, blocked ? blocked : asking ? "asking the store for topics." : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
         feeds.append(column("followed", watch.length ? "#" + watch.join(" #") : "", followedRows, watch.length ? "nothing new in the domains you follow." : "pick a #domain above and choose “follow” to collect it here."));
         page.append(feeds);
       }

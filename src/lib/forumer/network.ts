@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { noise, pureJsCrypto } from "@chainsafe/libp2p-noise";
 import { tcp } from "@libp2p/tcp";
 import {
   Protocols,
@@ -107,7 +108,8 @@ async function boot(): Promise<LightNode> {
     networkConfig: { clusterId: CLUSTER_ID, numShardsInCluster: 8 },
     discovery: { dns: false, peerExchange: false, peerCache: false },
     // js-waku's default node only speaks WebSocket. logos.dev store nodes are TCP.
-    libp2p: { transports: [tcp()] },
+    // pureJsCrypto avoids OpenSSL X25519, which nodejs-mobile reports as "no crypto".
+    libp2p: { transports: [tcp()], connectionEncrypters: [noise({ crypto: pureJsCrypto })] },
   });
   if (!node.isStarted()) await node.start();
   // A dead peer can leave dial() pending for minutes. Do not make the phone wait for every one.

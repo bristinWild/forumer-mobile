@@ -49,6 +49,26 @@ await build({
       return { promise: promise, resolve: resolve, reject: reject };
     };
   }
+  // nodejs-mobile has node:crypto but does not put Web Crypto on globalThis.
+  // Noise and topic signing both call crypto.getRandomValues.
+  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== "function") {
+    var nodeCrypto = require("node:crypto");
+    var web = nodeCrypto.webcrypto;
+    if (web && typeof web.getRandomValues === "function") {
+      globalThis.crypto = web;
+    } else {
+      globalThis.crypto = {
+        getRandomValues: function getRandomValues(array) {
+          var bytes = nodeCrypto.randomBytes(array.byteLength);
+          new Uint8Array(array.buffer, array.byteOffset, array.byteLength).set(bytes);
+          return array;
+        },
+        randomUUID: function randomUUID() {
+          return nodeCrypto.randomUUID();
+        }
+      };
+    }
+  }
   const fs = require("node:fs");
   const path = require("node:path");
   const os = require("node:os");
