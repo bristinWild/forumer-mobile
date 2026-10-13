@@ -182,6 +182,32 @@ test("a signed topic verifies and lands in general when no domain is given", asy
   assert.equal(again.title, "Hello forum");
 });
 
+test("posts parse on a Node built without ICU, and bad UTF-8 is still refused", async () => {
+  const signed = await signPersonaTopic({
+    title: "Žurka — ćao",
+    domains: ["general"],
+    timestampMs: 1_700_000_000_000,
+    seed: fromHex("66".repeat(32)),
+    powBits: 0,
+    nonceStart: fromHex("0102030405060708"),
+  });
+  const Original = globalThis.TextDecoder;
+  class NoIcuDecoder extends Original {
+    constructor(label?: string, options?: TextDecoderOptions) {
+      if (options?.fatal) throw new TypeError('"fatal" option is not supported on Node.js compiled without ICU');
+      super(label, options);
+    }
+  }
+  globalThis.TextDecoder = NoIcuDecoder as typeof TextDecoder;
+  try {
+    assert.equal(parseWire(signed.wire).title, "Žurka — ćao");
+    const broken = new Uint8Array([...signed.wire.slice(0, 20), 0xc3, 0x28, ...signed.wire.slice(20)]);
+    assert.throws(() => parseWire(broken), /not a Forumer post/);
+  } finally {
+    globalThis.TextDecoder = Original;
+  }
+});
+
 test("rejects a reply nested deeper than Forumer allows", () => {
   const topic = postStub("aa".repeat(16), "post", "", "");
   const level1 = postStub("bb".repeat(16), "reply", topic.id, topic.id);

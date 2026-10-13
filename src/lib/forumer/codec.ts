@@ -461,11 +461,22 @@ function readPost(envelope: Record<string, unknown>): ForumerPost {
   };
 }
 
+// The phone's Node is built without ICU, where TextDecoder rejects `fatal: true`.
+export function decodeUtf8Strict(bytes: Uint8Array): string {
+  const text = new TextDecoder("utf-8").decode(bytes);
+  const again = new TextEncoder().encode(text);
+  if (again.length !== bytes.length) throw new ForumerError("That message is not valid UTF-8.");
+  for (let i = 0; i < bytes.length; i++) {
+    if (again[i] !== bytes[i]) throw new ForumerError("That message is not valid UTF-8.");
+  }
+  return text;
+}
+
 export function parseWire(bytes: Uint8Array): ForumerPost {
   if (bytes.length > MAX_WIRE_BYTES) throw new ForumerError("That message is too large.");
   let wire: unknown;
   try {
-    wire = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    wire = JSON.parse(decodeUtf8Strict(bytes));
   } catch {
     throw new ForumerError("That message is not a Forumer post.");
   }
