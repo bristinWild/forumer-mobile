@@ -1,9 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
+import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bytesToBase64, ForumerError, fromHex, signPersonaReply, type Disclosure } from "@/lib/forumer/codec";
 import { getFeed, getRelayStatus, publishReply } from "@/lib/forumer/network";
+
+setServers(["8.8.8.8", "1.1.1.1"]);
 
 const port = 17331;
 const token = process.argv[2] ?? "";
@@ -16,7 +19,14 @@ if (!/^[0-9a-f]{64}$/.test(token)) {
 
 function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
-  response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+  response.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "x-forumer-token, content-type",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-private-network": "true",
+  });
   response.end(payload);
 }
 
@@ -53,6 +63,10 @@ function authorized(request: IncomingMessage): boolean {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
+  if (request.method === "OPTIONS") {
+    send(response, 204, "");
+    return;
+  }
   if (!authorized(request)) {
     send(response, 401, { error: "This phone did not authorize that request." });
     return;

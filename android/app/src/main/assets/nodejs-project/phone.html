@@ -99,7 +99,22 @@
         localStorage.setItem(KEY, JSON.stringify(next));
       }
       const accessToken = document.querySelector('meta[name="forumer-token"]').content;
+      function explain(message) {
+        if (!message) return "Connecting to logos.dev from this phone…";
+        if (/failed to fetch|fetch failed/i.test(message)) return "This phone could not reach logos.dev.";
+        return message;
+      }
       function api(url, options) {
+        const method = (options && options.method) || "GET";
+        const body = options && options.body ? String(options.body) : "";
+        if (window.ForumerMobile && typeof ForumerMobile.request === "function") {
+          const raw = ForumerMobile.request(method, url, body);
+          const parsed = JSON.parse(raw);
+          return Promise.resolve(new Response(parsed.body, {
+            status: parsed.status,
+            headers: { "content-type": "application/json" }
+          }));
+        }
         const headers = new Headers(options && options.headers);
         headers.set("x-forumer-token", accessToken);
         return fetch(url, Object.assign({}, options, { headers }));
@@ -222,18 +237,18 @@
       }
       async function load(force) {
         const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
-        status.textContent = state.state === "ready"
+        status.textContent = explain(state.state === "ready"
           ? "This phone can read the public forum and send comments."
           : state.state === "limited"
             ? "This phone has a partial connection to logos.dev."
-            : (state.detail || "Connecting to logos.dev from this phone…");
+            : (state.detail || "Connecting to logos.dev from this phone…"));
         feed = await getJson(force ? "/api/feed?force=1" : "/api/feed");
         if (feed.error) status.textContent = feed.error;
         if (openId) openTopic(openId);
         else renderList();
       }
       load(false).catch((error) => {
-        status.textContent = error instanceof Error ? error.message : "Could not reach logos.dev.";
+        status.textContent = explain(error instanceof Error ? error.message : "Could not reach logos.dev.");
       });
     </script>
   </body>

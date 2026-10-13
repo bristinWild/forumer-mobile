@@ -19,10 +19,14 @@ import androidx.activity.ComponentActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +35,14 @@ import java.util.Collections;
 
 public class MainActivity extends ComponentActivity {
     private static final int PORT = 17331;
+    private static final String[] STORE_PEERS = {
+            "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby",
+            "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH",
+            "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397",
+            "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH",
+            "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
+            "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
+    };
     private TextView status;
     private ScrollView statusScroll;
 
@@ -52,6 +64,8 @@ public class MainActivity extends ComponentActivity {
         tmp.mkdirs();
         try {
             copyAssetDir("nodejs-project", project);
+            showStatus("Looking up logos.dev from this phone.");
+            writeText(new File(project, "peers.json"), resolvePeers().toString());
             if (portOpen()) {
                 showPage(readText(new File(project, "token")));
                 return;
@@ -102,6 +116,7 @@ public class MainActivity extends ComponentActivity {
             settings.setAllowContentAccess(false);
             settings.setGeolocationEnabled(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            web.addJavascriptInterface(new LocalApi(token), "ForumerMobile");
             web.setWebViewClient(new WebViewClient() {
                 @Override
                 public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -145,6 +160,31 @@ public class MainActivity extends ComponentActivity {
         } catch (IOException ignored) {
             return false;
         }
+    }
+
+    private static JSONArray resolvePeers() {
+        JSONArray peers = new JSONArray();
+        for (String multi : STORE_PEERS) {
+            String[] parts = multi.split("/");
+            if (parts.length < 7) {
+                peers.put(multi);
+                continue;
+            }
+            String rest = multi.substring(multi.indexOf("/tcp/"));
+            try {
+                String ip = null;
+                for (InetAddress address : InetAddress.getAllByName(parts[2])) {
+                    if (address instanceof Inet4Address) {
+                        ip = address.getHostAddress();
+                        break;
+                    }
+                }
+                peers.put(ip == null ? multi : "/ip4/" + ip + rest);
+            } catch (Exception ignored) {
+                peers.put(multi);
+            }
+        }
+        return peers;
     }
 
     private static String newToken() {

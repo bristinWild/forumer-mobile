@@ -8,10 +8,18 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.system.Os;
+import android.util.Base64;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 public class NodeService extends Service {
     static final String CHANNEL = "forumer-logos";
@@ -59,6 +67,7 @@ public class NodeService extends Service {
                     return;
                 }
                 note(project, "runtime process ready");
+                writeCerts(new File(project, "certs.pem"));
                 ran = NodeRuntime.start(project.getAbsolutePath(), token, tmp.getAbsolutePath());
                 if (ran) note(project, "The runtime stopped.");
             } catch (Throwable error) {
@@ -80,6 +89,27 @@ public class NodeService extends Service {
             return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
         } catch (Exception error) {
             return "";
+        }
+    }
+
+    private static void writeCerts(File dest) {
+        try {
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init((KeyStore) null);
+            StringBuilder pem = new StringBuilder();
+            for (TrustManager manager : factory.getTrustManagers()) {
+                if (!(manager instanceof X509TrustManager)) continue;
+                for (X509Certificate cert : ((X509TrustManager) manager).getAcceptedIssuers()) {
+                    pem.append("-----BEGIN CERTIFICATE-----\n");
+                    pem.append(Base64.encodeToString(cert.getEncoded(), Base64.DEFAULT));
+                    pem.append("-----END CERTIFICATE-----\n");
+                }
+            }
+            try (FileOutputStream out = new FileOutputStream(dest)) {
+                out.write(pem.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            Os.setenv("NODE_EXTRA_CA_CERTS", dest.getAbsolutePath(), true);
+        } catch (Exception ignored) {
         }
     }
 

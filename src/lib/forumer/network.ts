@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tcp } from "@libp2p/tcp";
 import {
   Protocols,
@@ -34,6 +36,17 @@ const STORE_PEERS = [
   "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
   "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
 ];
+
+function storePeers(): string[] {
+  try {
+    const file = join(dirname(process.argv[1] ?? "."), "peers.json");
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((item) => typeof item === "string")) return parsed;
+  } catch {
+    // The desktop app keeps the hostnames above.
+  }
+  return STORE_PEERS;
+}
 
 const LOOKBACK_MS = 24 * 60 * 60 * 1000 - 60_000;
 const CACHE_MS = 20_000;
@@ -76,7 +89,7 @@ function routing() {
 async function boot(): Promise<LightNode> {
   const node = await createLightNode({
     defaultBootstrap: false,
-    bootstrapPeers: STORE_PEERS,
+    bootstrapPeers: storePeers(),
     networkConfig: { clusterId: CLUSTER_ID, numShardsInCluster: 8 },
     discovery: { dns: false, peerExchange: false, peerCache: false },
     // js-waku's default node only speaks WebSocket. logos.dev store nodes are TCP.
@@ -84,7 +97,7 @@ async function boot(): Promise<LightNode> {
   });
   if (!node.isStarted()) await node.start();
   // A dead peer can leave dial() pending for minutes. Do not make the phone wait for every one.
-  for (const addr of STORE_PEERS) {
+  for (const addr of storePeers()) {
     void node.dial(addr).catch((error: unknown) => {
       console.warn("forumer peer did not connect", addr, error);
     });
@@ -122,10 +135,10 @@ export async function getRelayStatus(): Promise<RelayStatus> {
     const state = store && lightPush ? "ready" : store || lightPush ? "limited" : "down";
     return { state, peers: peers.length, store, lightPush, detail: statusDetail(store, lightPush) };
   } catch (error) {
-    const detail =
-      error instanceof Error && error.message
-        ? error.message
-        : "This computer cannot reach logos.dev.";
+    const raw = error instanceof Error ? error.message : "";
+    const detail = /failed to fetch|fetch failed|getaddrinfo|ENOTFOUND|EAI_AGAIN/i.test(raw)
+      ? "Could not look up logos.dev."
+      : raw || "Could not reach logos.dev.";
     return { state: "down", detail, peers: 0, store: false, lightPush: false };
   }
 }
