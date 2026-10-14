@@ -3,6 +3,28 @@ project(forumermobile)
 
 include_directories(${CMAKE_SOURCE_DIR}/libnode/include/node)
 
+set(FORUMER_NATIVE ${CMAKE_SOURCE_DIR}/../../native)
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fexceptions -frtti")
+
+set(SODIUM_INCLUDE_DIR ${FORUMER_NATIVE}/third_party/sodium-android/include CACHE PATH "" FORCE)
+set(SODIUM_LIBRARY ${FORUMER_NATIVE}/third_party/sodium-android/lib/libsodium.a CACHE FILEPATH "" FORCE)
+set(NLOHMANN_JSON_INCLUDE_DIR ${FORUMER_NATIVE}/third_party/include CACHE PATH "" FORCE)
+set(SQLite3_INCLUDE_DIR ${FORUMER_NATIVE}/third_party/sqlite CACHE PATH "" FORCE)
+set(SQLite3_LIBRARY ${FORUMER_NATIVE}/third_party/sqlite/libsqlite3.a CACHE FILEPATH "" FORCE)
+
+add_library(nlohmann_json::nlohmann_json INTERFACE IMPORTED)
+set_target_properties(nlohmann_json::nlohmann_json PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${NLOHMANN_JSON_INCLUDE_DIR}")
+
+add_subdirectory(${FORUMER_NATIVE}/forumer_core ${CMAKE_BINARY_DIR}/forumer_core)
+
+add_library(forumer_engine SHARED
+    ${FORUMER_NATIVE}/bridge.cpp
+    ${FORUMER_NATIVE}/addon.cpp)
+target_include_directories(forumer_engine PRIVATE ${CMAKE_SOURCE_DIR}/libnode/include/node)
+target_compile_definitions(forumer_engine PRIVATE NAPI_VERSION=8 NODE_GYP_MODULE_NAME=forumer_engine)
+target_link_options(forumer_engine PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+
 add_library(native-lib SHARED src/main/cpp/native-lib.cpp)
 
 add_library(libnode SHARED IMPORTED)
@@ -11,4 +33,5 @@ set_target_properties(libnode PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/l
 find_library(log-lib log)
 
 target_link_options(native-lib PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+target_link_libraries(forumer_engine forumer_core libnode ${log-lib})
 target_link_libraries(native-lib libnode ${log-lib})

@@ -53,12 +53,17 @@ node android/bundle.mjs   # rebuild the phone bundle only
 
 | Path | What it is |
 | --- | --- |
-| `src/lib/forumer/codec.ts` | Forumer wire format, signing, proof of work, verification |
-| `src/lib/forumer/network.ts` | logos.dev connection, store catch-up, live sync, publishing |
+| `native/forumer_core` | Forumer engine (C++): identity, signed posts, proof of work, sync rules. From [bristinWild/forumer](https://github.com/bristinWild/forumer) `lib/forumer_core` |
+| `native/bridge.cpp` | JSON calls into that engine for Node, Android, and the browser |
+| `src/lib/forumer/codec.ts` | Node adapter. The phone bundle loads `libforumer_engine.so` |
+| `src/lib/forumer/browser-codec.ts` | Browser adapter. The laptop page loads `public/forumer-engine.js` |
+| `src/lib/forumer/network.ts` | logos.dev light push, store, and filter. Transport only |
 | `android/node/phone-node.ts` | The phone's local server |
 | `android/app/src/main/assets/nodejs-project/phone.html` | The phone UI |
 | `android/app/src/main/java/…` | Android shell: starts Node, hosts the WebView |
 | `src/app`, `src/components` | Laptop relay and browser phone page |
+
+Rebuild the browser engine with `sh native/build-wasm.sh` (Emscripten, plus the libsodium and SQLite archives under `native/third_party`). The host addon is `native/build/forumer_engine.node`.
 
 ## License
 

@@ -3,7 +3,7 @@ import { setServers } from "node:dns";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
+import { authorDisplay, bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
 import { getFeed, getRelayStatus, heldVersion, publishReply, publishTopic, restorePosts, snapshotPosts, startForumSync } from "@/lib/forumer/network";
 
 try {
@@ -145,10 +145,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     }
     const disclosure = disclosureOf(parsed.disclosure);
     const alias = typeof parsed.alias === "string" ? parsed.alias : "";
-    const showFingerprint = disclosure === "persona" ? true : disclosure === "alias" ? parsed.showFingerprint !== false : false;
     const publicKey = publicKeyFromSeed(fromHex(parsed.seed));
     const persona = fingerprint(publicKey);
-    const author = disclosure === "anonymous" ? "Anonymous" : disclosure === "alias" ? (showFingerprint ? `${alias} · ${persona}` : alias) : persona;
+    const author = authorDisplay({
+      publicKey,
+      disclosure,
+      alias,
+      showFingerprint: disclosure !== "anonymous",
+    });
     send(response, 200, { author, persona });
     return;
   }

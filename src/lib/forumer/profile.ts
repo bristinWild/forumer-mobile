@@ -1,4 +1,4 @@
-import type { Disclosure } from "@/lib/forumer/codec";
+import type { Disclosure } from "./types.ts";
 
 export type SigningProfile = {
   seed: string;

@@ -101,7 +101,7 @@
       }
       .sheet { position: fixed; z-index: 30; left: 50%; top: 24px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); max-height: calc(100vh - 48px); overflow: auto; }
       label { display: block; margin: 12px 0 6px; color: var(--text2); font-size: 13px; }
-      input[type="text"], input[type="search"], textarea {
+      input[type="text"], input[type="search"], input[type="password"], textarea {
         width: 100%; background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 10px 12px; outline: none;
       }
       textarea { min-height: 120px; resize: vertical; }
@@ -122,6 +122,13 @@
       }
       .menu span { display: block; width: 18px; height: 2px; background: var(--text); border-radius: 1px; }
       .soon { color: var(--text2); max-width: 36rem; }
+      body.locked .topbar, body.locked .shell, body.locked .drawer-scrim { display: none !important; }
+      #login { position: fixed; inset: 0; z-index: 40; overflow: auto; background: var(--bg); padding: 48px 24px 64px; }
+      #login[hidden] { display: none !important; }
+      #login .card { width: min(440px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+      #login h2 { margin: 12px 0 0; font-size: 22px; font-weight: 600; }
+      #login .links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+      #login .links button { min-height: 32px; padding: 0; color: var(--text2); }
       @media (min-width: 960px) {
         .page { padding: 56px 64px 64px; }
         h1 { font-size: 44px; }
@@ -141,7 +148,7 @@
       }
     </style>
   </head>
-  <body>
+  <body class="locked">
     <header class="topbar">
       <button class="menu" id="menu" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
       <button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong></button>
@@ -163,8 +170,66 @@
       <main><div class="page" id="page"></div></main>
     </div>
     <div class="drawer-scrim" id="drawer-scrim"></div>
+    <div id="login">
+      <form class="card" id="login-form">
+        <div>
+          <h1>forumer</h1>
+          <p class="sub">a private forum with no accounts on any server. your identity lives only on this device, locked with your password.</p>
+        </div>
+        <div data-login-mode="unlock" hidden>
+          <h2>unlock</h2>
+          <p class="sub" id="login-label"></p>
+          <label for="login-password">password</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="password" />
+          <button class="primary" type="submit" id="login-unlock">unlock</button>
+          <div class="links">
+            <button type="button" data-login-goto="restore">forgot password? restore</button>
+            <button type="button" data-login-goto="create">new account</button>
+          </div>
+        </div>
+        <div data-login-mode="create">
+          <h2>create an identity</h2>
+          <p class="sub">others only ever see the personas it makes - never the identity itself.</p>
+          <label for="login-name">account name</label>
+          <input id="login-name" type="text" autocomplete="nickname" placeholder="e.g. seminar" />
+          <p class="meta">only you see it</p>
+          <label for="login-create-pw">password</label>
+          <input id="login-create-pw" type="password" autocomplete="new-password" placeholder="password" />
+          <p class="meta">8+ characters</p>
+          <label for="login-create-pw2">repeat password</label>
+          <input id="login-create-pw2" type="password" autocomplete="new-password" placeholder="repeat password" />
+          <p class="meta">there is no password reset. if you forget it, only your recovery key can bring this identity back.</p>
+          <button class="primary" type="submit" id="login-create">create identity</button>
+          <div class="links">
+            <button type="button" data-login-goto="restore">restore from a phrase instead</button>
+            <button type="button" data-login-goto="unlock" id="login-back-unlock">back to unlock</button>
+          </div>
+        </div>
+        <div data-login-mode="restore" hidden>
+          <h2>restore from recovery phrase</h2>
+          <label for="login-phrase">recovery key</label>
+          <input id="login-phrase" type="text" autocomplete="off" spellcheck="false" placeholder="64 hex characters" />
+          <p class="meta">the key backup shows on this phone. it stays on this device.</p>
+          <label for="login-restore-name">account name</label>
+          <input id="login-restore-name" type="text" autocomplete="nickname" placeholder="optional" />
+          <label for="login-restore-pw">new password</label>
+          <input id="login-restore-pw" type="password" autocomplete="new-password" placeholder="password" />
+          <p class="meta">8+ characters</p>
+          <label for="login-restore-pw2">repeat password</label>
+          <input id="login-restore-pw2" type="password" autocomplete="new-password" placeholder="repeat password" />
+          <button class="primary" type="submit" id="login-restore">restore identity</button>
+          <div class="links">
+            <button type="button" data-login-goto="create">create a new identity instead</button>
+            <button type="button" data-login-goto="unlock" id="login-restore-back">back to unlock</button>
+          </div>
+        </div>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </div>
     <script>
       const KEY = "forumer-persona-v1";
+      const VAULT_KEY = "forumer-login-v1";
+      const VAULT_ITER = 100000;
       const FOLLOW_KEY = "forumer-followed-v1";
       const THEME_KEY = "forumer-theme";
       const SUGGESTED = ["logosdevs", "lambdabuilders", "testnet-help", "privacy", "tech"];
@@ -213,7 +278,95 @@
         localStorage.setItem(KEY, JSON.stringify(next));
         return next;
       }
-      function save(next) { localStorage.setItem(KEY, JSON.stringify(next)); identify(); }
+      let openKey = null;
+      let vaultMeta = null;
+      function bytesToB64(bytes) {
+        let text = "";
+        for (const b of bytes) text += String.fromCharCode(b);
+        return btoa(text);
+      }
+      function b64ToBytes(text) {
+        const raw = atob(text);
+        const out = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+        return out;
+      }
+      function savedProfile() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(KEY) || "");
+          if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) {
+            if (parsed.disclosure !== "alias" && parsed.disclosure !== "anonymous") parsed.disclosure = "persona";
+            if (typeof parsed.alias !== "string") parsed.alias = "";
+            if (typeof parsed.showFingerprint !== "boolean") parsed.showFingerprint = true;
+            return parsed;
+          }
+        } catch {}
+        return null;
+      }
+      function freshProfile() {
+        const seed = new Uint8Array(32);
+        crypto.getRandomValues(seed);
+        return { seed: hex(seed), disclosure: "persona", alias: "", showFingerprint: true };
+      }
+      async function deriveKey(password, salt, iterations) {
+        const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+        return crypto.subtle.deriveKey(
+          { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+          base,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["encrypt", "decrypt"],
+        );
+      }
+      async function writeVault(profileObj, key, meta) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = new Uint8Array(await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          key,
+          new TextEncoder().encode(JSON.stringify(profileObj)),
+        ));
+        localStorage.setItem(VAULT_KEY, JSON.stringify({
+          v: 1,
+          kdf: "pbkdf2-sha256",
+          iter: meta.iter,
+          salt: bytesToB64(meta.salt),
+          iv: bytesToB64(iv),
+          ct: bytesToB64(ct),
+          label: meta.label,
+        }));
+        localStorage.setItem(KEY, JSON.stringify(profileObj));
+        openKey = key;
+        vaultMeta = meta;
+      }
+      async function openVault(password) {
+        const raw = localStorage.getItem(VAULT_KEY);
+        if (!raw) throw new Error("this account's files are missing");
+        let vault;
+        try { vault = JSON.parse(raw); } catch { throw new Error("the identity file is damaged or not a Forumer vault"); }
+        if (!vault || vault.v !== 1 || vault.kdf !== "pbkdf2-sha256") throw new Error("the identity file was created by a newer Forumer");
+        try {
+          const salt = b64ToBytes(vault.salt);
+          const key = await deriveKey(password, salt, vault.iter || VAULT_ITER);
+          const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(vault.iv) }, key, b64ToBytes(vault.ct));
+          const profileObj = JSON.parse(new TextDecoder().decode(plain));
+          if (!profileObj || !/^[0-9a-f]{64}$/.test(profileObj.seed)) throw new Error("the identity file is damaged or not a Forumer vault");
+          await writeVault(profileObj, key, { salt, iter: vault.iter || VAULT_ITER, label: vault.label || "Main" });
+          return profileObj;
+        } catch (error) {
+          if (error instanceof Error && /identity file|account's files/.test(error.message)) throw error;
+          throw new Error("wrong password");
+        }
+      }
+      function passwordProblem(password, again) {
+        if (again !== undefined && password !== again) return "the passwords don't match";
+        if (password.length < 8) return "the password must be at least 8 characters";
+        return "";
+      }
+      function save(next) {
+        localStorage.setItem(KEY, JSON.stringify(next));
+        identify();
+        if (openKey && vaultMeta) writeVault(next, openKey, vaultMeta).catch(() => {});
+      }
       function followed() {
         try {
           const parsed = JSON.parse(localStorage.getItem(FOLLOW_KEY) || "[]");
@@ -698,6 +851,7 @@
         paint();
       });
       window.forumerBack = function () {
+        if (!document.querySelector("#login").hidden) return false;
         if (sidebar.classList.contains("open")) {
           closeDrawer();
           return true;
@@ -742,9 +896,19 @@
         localStorage.setItem(THEME_KEY, next);
         document.querySelector("#theme").textContent = next === "dark" ? "☀" : "☾";
       });
-      paint();
-      identify();
-      (async function start() {
+      let appStarted = false;
+      function enterApp() {
+        document.body.classList.remove("locked");
+        document.querySelector("#login").hidden = true;
+        if (appStarted) {
+          paint.last = "";
+          paint();
+          return;
+        }
+        appStarted = true;
+        paint();
+        identify();
+        (async function start() {
         for (let attempt = 0; attempt < 8; attempt++) {
           try {
             await load(false);
@@ -756,6 +920,84 @@
           }
         }
       })();
+      }
+      const loginError = document.querySelector("#login-error");
+      function showLogin(mode) {
+        const hasVault = !!localStorage.getItem(VAULT_KEY);
+        const next = mode || (hasVault ? "unlock" : "create");
+        document.body.classList.add("locked");
+        document.querySelector("#login").hidden = false;
+        document.querySelector("#login-back-unlock").hidden = !hasVault;
+        document.querySelector("#login-restore-back").hidden = !hasVault;
+        let label = "Main";
+        try { label = JSON.parse(localStorage.getItem(VAULT_KEY) || "{}").label || "Main"; } catch {}
+        document.querySelector("#login-label").textContent = label;
+        for (const panel of document.querySelectorAll("[data-login-mode]")) panel.hidden = panel.dataset.loginMode !== next;
+        loginError.textContent = "";
+        const button = document.querySelector(next === "unlock" ? "#login-unlock" : next === "create" ? "#login-create" : "#login-restore");
+        if (button) button.disabled = false;
+      }
+      document.querySelector("#login").addEventListener("click", (event) => {
+        const goto = event.target && event.target.dataset ? event.target.dataset.loginGoto : "";
+        if (goto) showLogin(goto);
+      });
+      document.querySelector("#login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const mode = document.querySelector("[data-login-mode]:not([hidden])").dataset.loginMode;
+        const button = document.querySelector(mode === "unlock" ? "#login-unlock" : mode === "create" ? "#login-create" : "#login-restore");
+        loginError.textContent = "";
+        button.disabled = true;
+        const idle = button.textContent;
+        try {
+          if (mode === "unlock") {
+            button.textContent = "unlocking…";
+            await openVault(document.querySelector("#login-password").value);
+            document.querySelector("#login-password").value = "";
+          } else if (mode === "create") {
+            if (localStorage.getItem(VAULT_KEY)) {
+              loginError.textContent = "this phone already has an identity. unlock it to continue.";
+              return;
+            }
+            const password = document.querySelector("#login-create-pw").value;
+            const problem = passwordProblem(password, document.querySelector("#login-create-pw2").value);
+            if (problem) { loginError.textContent = problem; return; }
+            button.textContent = "creating…";
+            const name = document.querySelector("#login-name").value.trim() || "Main";
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const key = await deriveKey(password, salt, VAULT_ITER);
+            await writeVault(savedProfile() || freshProfile(), key, { salt, iter: VAULT_ITER, label: name });
+            document.querySelector("#login-create-pw").value = "";
+            document.querySelector("#login-create-pw2").value = "";
+          } else {
+            const password = document.querySelector("#login-restore-pw").value;
+            const problem = passwordProblem(password, document.querySelector("#login-restore-pw2").value);
+            if (problem) { loginError.textContent = problem; return; }
+            const seed = document.querySelector("#login-phrase").value.trim().toLowerCase();
+            if (!/^[0-9a-f]{64}$/.test(seed)) {
+              loginError.textContent = "That key should be 64 hex characters.";
+              return;
+            }
+            button.textContent = "restoring…";
+            const name = document.querySelector("#login-restore-name").value.trim() || "Main";
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const key = await deriveKey(password, salt, VAULT_ITER);
+            const kept = savedProfile();
+            const profileObj = kept && kept.seed === seed ? kept : { seed, disclosure: "persona", alias: "", showFingerprint: true };
+            await writeVault(profileObj, key, { salt, iter: VAULT_ITER, label: name });
+            document.querySelector("#login-phrase").value = "";
+            document.querySelector("#login-restore-pw").value = "";
+            document.querySelector("#login-restore-pw2").value = "";
+          }
+          enterApp();
+        } catch (error) {
+          loginError.textContent = error instanceof Error ? error.message : "wrong password";
+        } finally {
+          button.disabled = false;
+          button.textContent = idle;
+        }
+      });
+      if (localStorage.getItem(VAULT_KEY)) localStorage.removeItem(KEY);
+      showLogin();
     </script>
   </body>
 </html>

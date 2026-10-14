@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import test from "node:test";
-import { ed25519 } from "@noble/curves/ed25519.js";
-import { blake2b } from "@noble/hashes/blake2.js";
 import {
   PUBSUB_TOPIC,
   authorDisplay,
@@ -14,6 +12,7 @@ import {
   parseWire,
   placementProblem,
   publicKeyFromSeed,
+  signBytes,
   signPersonaReply,
   signPersonaTopic,
   toBase64Url,
@@ -29,24 +28,18 @@ const RFC_SIG =
   "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
 
 test("hashes and signs the way Forumer's libsodium wrappers do", () => {
-  const empty = blake2b(new Uint8Array(), { dkLen: 32 });
-  assert.equal(
-    Buffer.from(empty).toString("hex"),
-    "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8",
-  );
   assert.equal(Buffer.from(publicKeyFromSeed(RFC_SEED)).toString("hex"), RFC_PUBLIC);
-  const signature = ed25519.sign(new Uint8Array(), RFC_SEED);
-  assert.equal(Buffer.from(signature).toString("hex"), RFC_SIG);
+  assert.equal(Buffer.from(signBytes(RFC_SEED, new Uint8Array())).toString("hex"), RFC_SIG);
 
   const seed = fromHex("11".repeat(32));
   const message = Buffer.from("canonical-bytes");
-  const noble = Buffer.from(ed25519.sign(message, seed));
+  const fromEngine = Buffer.from(signBytes(seed, message));
   const key = createPrivateKey({
     key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed)]),
     format: "der",
     type: "pkcs8",
   });
-  assert.equal(sign(null, message, key).equals(noble), true);
+  assert.equal(sign(null, message, key).equals(fromEngine), true);
 });
 
 test("puts a persona reply on the Forumer content topic's shard", () => {

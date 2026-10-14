@@ -20,17 +20,26 @@ import {
   type FeedResponse,
   type ForumerPost,
   type StoreArchive,
-  assertFresh,
-  base64ToBytes,
+  acceptTimestamp,
   authorDisplay,
+  base64ToBytes,
   bytesToBase64,
+  decodePayload,
+  encodeDigest,
+  encodeRange,
   encodeWire,
   fingerprint,
+  historyWindowStart,
+  listsUnknown,
+  makeDigest,
+  missingFrom,
   parseWire,
   placementProblem,
+  protocolConstants,
   toFeedReply,
   toFeedTopic,
   verifyPost,
+  withinLimit,
 } from "@/lib/forumer/codec";
 
 const STORE_PEERS = [
@@ -53,12 +62,11 @@ function storePeers(): string[] {
   return STORE_PEERS;
 }
 
+const protocol = protocolConstants();
 const STORE_LOOKBACK_MS = 24 * 60 * 60 * 1000 - 60_000;
-const LIVE_WINDOW_MS = 48 * 60 * 60 * 1000;
-const HISTORY_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
-const SHORT_ID_LENGTH = 16;
-const MAX_DIGEST_IDS = 512;
-const MAX_ANSWER = 24;
+const LIVE_WINDOW_MS = protocol.liveWindowMs;
+const MAX_FUTURE_MS = protocol.maxFutureMs;
+const MAX_PAST_MS = 15 * 60 * 1000;
 const DIAL_TIMEOUT_MS = 12_000
 
 const routingInfo = {
@@ -72,6 +80,7 @@ let forumLoop: Promise<void> | null = null;
 let storeLoaded: Promise<void> | null = null;
 let resolveStoreLoaded: (() => void) | null = null;
 const held = new Map<string, ForumerPost>();
+const wires = new Map<string, Uint8Array>();
 const SNAPSHOT_LIMIT = 1_500;
 let heldChanges = 0;
 const seenOnWire = new Map<string, number>();
@@ -84,18 +93,18 @@ let syncingUntil = 0;
 let archiveAttempts = 0;
 let querying = false;
 let archive: StoreArchive = { state: "asking", messages: 0, posts: 0, peer: "" };
-const personaHits = new Map<string, number[]>();
+const personaHits = new Map<string, { kind: ForumerPost["kind"]; at: number }[]>();
 
-function personaAllowed(author: string): boolean {
+function personaAllowed(author: string, kind: ForumerPost["kind"]): boolean {
   const now = Date.now();
-  const recent = (personaHits.get(author) ?? []).filter((at) => now - at < 60 * 60 * 1000);
+  const recent = (personaHits.get(author) ?? []).filter((hit) => now - hit.at < protocol.floodWindowMs);
   personaHits.set(author, recent);
-  return recent.length < 30;
+  return withinLimit(kind, recent.filter((hit) => hit.kind === kind).length);
 }
 
-function notePersona(author: string) {
+function notePersona(author: string, kind: ForumerPost["kind"]) {
   const recent = personaHits.get(author) ?? [];
-  recent.push(Date.now());
+  recent.push({ kind, at: Date.now() });
   personaHits.set(author, recent);
 }
 
@@ -176,26 +185,39 @@ function statusDetail(store: boolean, lightPush: boolean): string {
   return "No logos.dev peer is connected from this computer.";
 }
 
-function shortId(id: string): string {
-  return id.slice(0, SHORT_ID_LENGTH);
-}
-
-function remember(post: ForumerPost) {
+function remember(post: ForumerPost, wire?: Uint8Array) {
   if (!held.has(post.id)) heldChanges += 1;
   held.set(post.id, post);
+  if (wire) wires.set(post.id, wire);
   seenOnWire.set(post.id, Date.now());
 }
 
-function readPayload(payload: Uint8Array, nowMs: number): ForumerPost | null {
-  try {
-    const post = parseWire(payload);
-    if (post.forum !== FORUM) return null;
-    verifyPost(post);
-    if (post.timestampMs > nowMs + 10 * 60 * 1000) return null;
-    return post;
-  } catch {
-    return null;
+function sameKey(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function authorCount(post: ForumerPost): number {
+  const from = post.timestampMs - protocol.floodWindowMs;
+  let count = 0;
+  for (const other of held.values()) {
+    if (other.kind !== post.kind || other.id === post.id || !sameKey(other.publicKey, post.publicKey)) continue;
+    if (other.timestampMs >= from && other.timestampMs < post.timestampMs) count += 1;
   }
+  return count;
+}
+
+function incomingOk(post: ForumerPost): boolean {
+  if (post.forum !== FORUM) return false;
+  try {
+    verifyPost(post);
+  } catch {
+    return false;
+  }
+  if (!acceptTimestamp(post.timestampMs, Date.now())) return false;
+  if (post.kind === "reply" && placementProblem(post, held.get(post.parent))) return false;
+  return withinLimit(post.kind, authorCount(post));
 }
 
 function postsIn(sinceMs: number, untilMs = 0): ForumerPost[] {
@@ -214,19 +236,8 @@ function oldestTimestamp(): number {
 
 type DigestMessage = { since: number; until: number; have: string[]; oldest: number };
 
-function readDigest(value: unknown, ranged: boolean): DigestMessage | null {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (record.v !== 1 || typeof record.since !== "number" || !Array.isArray(record.have)) return null;
-  if (record.have.length > MAX_DIGEST_IDS || record.have.some((id) => typeof id !== "string" || !/^[0-9a-f]{16}$/.test(id))) return null;
-  const until = ranged ? record.until : 0;
-  if (ranged && (typeof until !== "number" || until <= record.since)) return null;
-  const oldest = !ranged && typeof record.oldest === "number" && record.oldest > 0 ? record.oldest : 0;
-  return { since: record.since, until: typeof until === "number" ? until : 0, have: record.have, oldest };
-}
-
-function utf8Json(value: unknown): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(value));
+function summarize(posts: ForumerPost[]) {
+  return posts.map((post) => ({ id: post.id, timestampMs: post.timestampMs }));
 }
 
 async function publishBytes(waku: LightNode, bytes: Uint8Array): Promise<boolean> {
@@ -242,85 +253,70 @@ async function publishBytes(waku: LightNode, bytes: Uint8Array): Promise<boolean
 }
 
 async function resend(waku: LightNode, post: ForumerPost) {
+  const wire = wires.get(post.id);
+  if (!wire) return;
   const seen = seenOnWire.get(post.id) ?? 0;
   if (Date.now() - seen < 30_000) return;
   seenOnWire.set(post.id, Date.now());
-  await publishBytes(waku, encodeWire(post)).catch(() => undefined);
+  await publishBytes(waku, wire).catch(() => undefined);
 }
 
 function answerDigest(waku: LightNode, digest: DigestMessage, ranged: boolean) {
   const now = Date.now();
   const since = ranged ? digest.since : Math.max(digest.since, now - LIVE_WINDOW_MS);
   const until = ranged ? digest.until : 0;
-  const have = new Set(digest.have);
-  const missing = postsIn(since, until)
-    .filter((post) => !have.has(shortId(post.id)))
-    .slice(0, MAX_ANSWER);
-  for (const post of missing) void resend(waku, post);
+  const asked = { ...digest, since, until };
+  const missing = missingFrom(asked, summarize(postsIn(since, until)));
+  for (const id of missing) {
+    const post = held.get(id);
+    if (post) void resend(waku, post);
+  }
   if (!ranged && digest.oldest > 0 && digest.oldest < now && (historyTarget === 0 || digest.oldest < historyTarget)) {
     historyTarget = digest.oldest;
   }
-  const known = new Set(postsIn(Math.max(digest.since, now - 2 * LIVE_WINDOW_MS)).map((post) => shortId(post.id)));
-  const unknown = digest.have.some((id) => !known.has(id));
-  if (!ranged && unknown && now - lastDigestMs > 8_000) void sendDigest(waku);
+  const known = summarize(postsIn(Math.max(digest.since, now - 2 * LIVE_WINDOW_MS)));
+  if (!ranged && listsUnknown(digest, known) && now - lastDigestMs > 8_000) void sendDigest(waku);
 }
 
 function acceptWire(payload: Uint8Array, live: boolean) {
-  const nowMs = Date.now();
-  const post = readPayload(payload, nowMs);
-  if (post) {
-    remember(post);
+  const decoded = decodePayload(payload);
+  if (!decoded) return;
+  if (decoded.type === "post") {
+    if (held.has(decoded.post.id)) {
+      seenOnWire.set(decoded.post.id, Date.now());
+      return;
+    }
+    if (!incomingOk(decoded.post)) return;
+    remember(decoded.post, payload);
     return;
   }
   if (!live) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(payload));
-  } catch {
-    return;
-  }
-  if (!parsed || typeof parsed !== "object") return;
-  const record = parsed as Record<string, unknown>;
-  if (record.t === "digest") {
-    const digest = readDigest(record, false);
-    if (digest) {
-      void node().then((waku) => answerDigest(waku, digest, false)).catch(() => undefined);
-    }
-  } else if (record.t === "range") {
-    const digest = readDigest(record, true);
-    if (digest && Date.now() - lastRangeAnswerMs > 3_000) {
-      lastRangeAnswerMs = Date.now();
-      void node().then((waku) => answerDigest(waku, digest, true)).catch(() => undefined);
-    }
-  }
+  const ranged = decoded.type === "range";
+  if (ranged && Date.now() - lastRangeAnswerMs <= 3_000) return;
+  if (ranged) lastRangeAnswerMs = Date.now();
+  void node().then((waku) => answerDigest(waku, decoded.digest, ranged)).catch(() => undefined);
 }
 
 async function sendDigest(waku: LightNode) {
   const now = Date.now();
   if (now - lastDigestMs < 5_000) return;
   const since = now - LIVE_WINDOW_MS;
-  const listed = postsIn(since).slice(0, MAX_DIGEST_IDS);
+  const digest = makeDigest(summarize(postsIn(since)), since);
   const oldest = oldestTimestamp();
-  const digest: { have: string[]; oldest?: number; since: number; t: "digest"; v: 1 } = {
-    have: listed.map((post) => shortId(post.id)),
-    since: listed.length === MAX_DIGEST_IDS ? Math.max(since, listed[listed.length - 1]?.timestampMs ?? since) : since,
-    t: "digest",
-    v: 1,
-  };
   if (oldest > 0) digest.oldest = oldest;
   lastDigestMs = now;
-  await publishBytes(waku, utf8Json(digest));
+  await publishBytes(waku, encodeDigest(digest));
 }
 
 async function sendRange(waku: LightNode) {
   const now = Date.now();
   if (historyTarget === 0 || historyTarget >= historyFloor || now - lastRangeSendMs < 12_000) return;
   const until = historyFloor;
-  const since = Math.max(historyTarget, until - HISTORY_SPAN_MS);
-  const listed = postsIn(since, until).slice(0, MAX_DIGEST_IDS);
+  const since = historyWindowStart(until, historyTarget, summarize([...held.values()]));
+  const digest = makeDigest(summarize(postsIn(since, until)), since, until);
   lastRangeSendMs = now;
   historyFloor = since;
-  await publishBytes(waku, utf8Json({ have: listed.map((post) => shortId(post.id)), since, t: "range", until, v: 1 }));
+  await publishBytes(waku, encodeRange(digest));
 }
 
 function topicCount(): number {
@@ -508,17 +504,19 @@ export function snapshotPosts(): string[] {
   return [...held.values()]
     .sort((a, b) => b.timestampMs - a.timestampMs)
     .slice(0, SNAPSHOT_LIMIT)
-    .map((post) => bytesToBase64(encodeWire(post)));
+    .map((post) => bytesToBase64(wires.get(post.id) ?? encodeWire(post)));
 }
 
 // Snapshots come from this device's private storage and were verified before they were saved.
-export function restorePosts(wires: string[], nowMs = Date.now()): number {
+export function restorePosts(saved: string[], nowMs = Date.now()): number {
   let restored = 0;
-  for (const wire of wires) {
+  for (const wire of saved) {
     try {
-      const post = parseWire(base64ToBytes(wire));
-      if (post.forum !== FORUM || post.timestampMs > nowMs + 10 * 60 * 1000 || held.has(post.id)) continue;
+      const bytes = base64ToBytes(wire);
+      const post = parseWire(bytes);
+      if (post.forum !== FORUM || !acceptTimestamp(post.timestampMs, nowMs) || held.has(post.id)) continue;
       held.set(post.id, post);
+      wires.set(post.id, bytes);
       restored += 1;
     } catch {
       continue;
@@ -558,14 +556,14 @@ export async function getFeed(force = false): Promise<FeedResponse> {
 
 async function deliver(post: ForumerPost, bytes: Uint8Array): Promise<{ id: string; author: string }> {
   const author = fingerprintOf(post);
-  if (!personaAllowed(author)) {
+  if (!personaAllowed(author, post.kind)) {
     throw new ForumerError("That persona has sent enough through this phone for an hour.", 429);
   }
   const waku = await node();
-  remember(post);
+  remember(post, bytes);
   const sent = await publishBytes(waku, bytes);
   if (!sent) throw new ForumerError("The message was signed, but logos.dev did not take it.", 502);
-  notePersona(author);
+  notePersona(author, post.kind);
   return { id: post.id, author: authorDisplay(post) };
 }
 
@@ -586,6 +584,15 @@ export async function publishTopic(wireBase64: string, nowMs = Date.now()): Prom
   if (post.kind !== "post") throw new ForumerError("A topic needs a title.");
   checked(post, nowMs);
   return deliver(post, bytes);
+}
+
+function assertFresh(timestampMs: number, nowMs: number): void {
+  if (timestampMs > nowMs + MAX_FUTURE_MS) {
+    throw new ForumerError("That comment is dated too far in the future. Forumer would drop it. Check this phone's clock.");
+  }
+  if (timestampMs < nowMs - MAX_PAST_MS) {
+    throw new ForumerError("That comment took too long to sign. Try sending it again.");
+  }
 }
 
 function checked(post: ForumerPost, nowMs: number) {

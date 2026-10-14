@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Android build output and the generated phone bundle.
     "android/app/build/**",
     "android/app/src/main/assets/nodejs-project/main.js",
+    "public/forumer-engine.js",
+    "native/build/**",
   ]),
 ]);
 

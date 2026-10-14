@@ -58,3 +58,9 @@ next-env.d.ts
 # Phone link written by npm run dev
 /.phone-origin
 /public/phone.json
+
+# Forumer engine build caches. Sources, headers, and the prebuilt static
+# libraries used by the Android and WASM links stay in the tree.
+/native/build/
+*.o
+/native/third_party/src/

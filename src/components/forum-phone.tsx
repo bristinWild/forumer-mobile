@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState, useSyncExternalStore } from "react";
+import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,17 +14,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, getJson, postJson } from "@/lib/client";
-import {
-  fingerprint,
-  fromHex,
-  publicKeyFromSeed,
-  signPersonaReply,
-  toHex,
-  bytesToBase64,
-  type FeedReply,
-  type FeedResponse,
-  type FeedTopic,
-} from "@/lib/forumer/codec";
+import { fingerprint, publicKeyFromSeed, signPersonaReply } from "@/lib/forumer/browser-codec";
+import { bytesToBase64, fromHex, toHex } from "@/lib/forumer/bytes";
+import type { FeedReply, FeedResponse, FeedTopic } from "@/lib/forumer/types";
 import {
   parseSigningProfile,
   serializeSigningProfile,
@@ -154,8 +146,9 @@ export function ForumPhone() {
   const [body, setBody] = useState("");
   const [pasted, setPasted] = useState("");
   const [pending, setPending] = useState<"sign" | "send" | null>(null);
-  const [tried, setTried] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [persona, setPersona] = useState<{ seed: string; label: string } | null>(null);
+  const [engineFor, setEngineFor] = useState<{ seed: string; note: string } | null>(null);
   const [sentId, setSentId] = useState<string | null>(null);
   const signing = useSigning();
   const shown = live.feed
@@ -169,7 +162,29 @@ export function ForumPhone() {
     : null;
 
   const topic = topicId && shown ? topicFrom(shown, topicId) : null;
-  const personaLabel = signing ? fingerprint(publicKeyFromSeed(fromHex(signing.seed))) : null;
+  const seed = signing?.seed ?? null;
+  useEffect(() => {
+    if (!seed) return;
+    let current = true;
+    publicKeyFromSeed(fromHex(seed))
+      .then((key) => fingerprint(key))
+      .then((label) => {
+        if (current) setPersona({ seed, label });
+      })
+      .catch((err: unknown) => {
+        if (current) {
+          setEngineFor({
+            seed,
+            note: err instanceof Error ? err.message : "The Forumer engine did not start.",
+          });
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [seed]);
+  const personaLabel = seed && persona?.seed === seed ? persona.label : null;
+  const engineNote = seed && engineFor?.seed === seed ? engineFor.note : null;
   const signingLabel = signing ? signingLabelFor(signing, personaLabel ?? "") : null;
   const aliasBytes = signing ? new TextEncoder().encode(signing.alias.trim()).length : 0;
   const canSend = Boolean(
@@ -185,7 +200,6 @@ export function ForumPhone() {
     setError(null);
     setSentId(null);
     setPending("sign");
-    setTried(0);
     try {
       const signed = await signPersonaReply({
         body: text,
@@ -196,8 +210,6 @@ export function ForumPhone() {
         disclosure: signing.disclosure,
         alias: signing.alias,
         showFingerprint: signing.showFingerprint,
-        yieldEvery: 2000,
-        onTried: setTried,
       });
       setPending("send");
       const result = await postJson<{ id: string; author: string }>("/api/forumer/reply", {
@@ -248,6 +260,7 @@ export function ForumPhone() {
           signing={signing}
           label={signingLabel}
           fingerprintLabel={personaLabel}
+          engineNote={engineNote}
           onCreate={createPersona}
           onChange={writeSigning}
           onReplace={() => {
@@ -338,7 +351,7 @@ export function ForumPhone() {
             />
             <Button type="submit" className="h-12 w-full text-base" disabled={!canSend || pending !== null || body.trim().length === 0}>
               {pending === "sign"
-                ? `Stamping on this phone… ${tried.toLocaleString()} hashes`
+                ? "Stamping on this phone…"
                 : pending === "send"
                   ? "Sending the signed comment…"
                   : !signing
@@ -370,6 +383,7 @@ function PersonaBar({
   signing,
   label,
   fingerprintLabel,
+  engineNote,
   onCreate,
   onChange,
   onReplace,
@@ -377,10 +391,18 @@ function PersonaBar({
   signing: SigningProfile | null;
   label: string | null;
   fingerprintLabel: string | null;
+  engineNote: string | null;
   onCreate: () => void;
   onChange: (profile: SigningProfile) => void;
   onReplace: () => void;
 }) {
+  if (signing && !fingerprintLabel) {
+    return (
+      <div className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
+        <p className="text-sm leading-6 text-muted-foreground">{engineNote ?? "Opening the Forumer engine…"}</p>
+      </div>
+    );
+  }
   if (!signing || !label || !fingerprintLabel) {
     return (
       <div className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">

@@ -32,6 +32,7 @@ public class NodeService extends Service {
                 }
                 note(project, "runtime process ready");
                 writeCerts(new File(project, "certs.pem"));
+                Os.setenv("FORUMER_ENGINE", new File(getApplicationInfo().nativeLibraryDir, "libforumer_engine.so").getAbsolutePath(), true);
                 ran = NodeRuntime.start(project.getAbsolutePath(), token, tmp.getAbsolutePath());
                 if (ran) note(project, "The runtime stopped.");
             } catch (Throwable error) {

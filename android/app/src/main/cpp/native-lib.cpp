@@ -4,7 +4,10 @@
 #include <node.h>
 #include <uv.h>
 
+#include <dlfcn.h>
+
 #include <cstdio>
+#include <cstring>
 #include <unistd.h>
 
 static void note(const char *line) {
@@ -46,6 +49,17 @@ Java_dev_logos_forumermobile_NodeRuntime_startNodeWithArguments(
     setenv("TEMP", tmp, 1);
     setenv("HOME", project, 1);
     setenv("USER", "android", 1);
+    Dl_info info;
+    if (dladdr((void *) Java_dev_logos_forumermobile_NodeRuntime_startNodeWithArguments, &info) &&
+        info.dli_fname) {
+        char library_path[4096];
+        snprintf(library_path, sizeof(library_path), "%s", info.dli_fname);
+        char *slash = strrchr(library_path, '/');
+        if (slash) {
+            snprintf(slash + 1, sizeof(library_path) - (size_t) (slash + 1 - library_path), "libforumer_engine.so");
+            setenv("FORUMER_ENGINE", library_path, 0);
+        }
+    }
     if (chdir(project) != 0) {
         note("This phone could not open the runtime folder.");
     }
