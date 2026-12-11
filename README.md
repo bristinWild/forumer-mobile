@@ -22,7 +22,7 @@ Every build is signed with the same key, so you can install updates over the old
 | **Accounts** | Forumer's own accounts. The vault is Argon2id and XChaCha20-Poly1305, and the 24-word recovery phrase is the same as on desktop, so one phrase restores the same account on a phone or in Basecamp. There's no server account and no email. |
 | **Personas** | Post as a persona, under an alias, or anonymously with a one-time key. Rotation can be *keep*, *manual* or *auto*. Nobody can link two personas to each other or to the account. |
 | **Forums** | The public forum with #domains you can follow. You can create private forums and join them from an invite link: everything in a private forum is sealed with its key, on the network and on the phone. |
-| **Media** | Image previews, which travel over Delivery. Full images and videos need a Logos Storage node, so they open in Forumer on a desktop. |
+| **Media** | Image previews over Delivery. Full pictures and videos, and attaching them from the phone, through the phone's own Logos Storage node (see [docs/Storage.md](docs/Storage.md)). |
 | **Other** | Mute personas, copy and open Forumer links (`basecamp://intent/forumer.open?…`), copy post text, and retry posts the network hasn't taken yet. |
 
 ## How it works
@@ -34,9 +34,11 @@ Every build is signed with the same key, so you can install updates over the old
 │ Node (nodejs-mobile): android/node/phone-node.ts                       │
 │   ├─ src/lib/forumer/network.ts ── js-waku light node ── logos.dev     │
 │   │    store · light push · filter, one sync loop per forum            │
-│   └─ libforumer_engine.so: native/bridge.cpp + native/session.cpp      │
+│   ├─ src/lib/forumer/media.ts ── who holds what (mask / mhere)         │
+│   └─ libforumer_engine.so: native/bridge.cpp + session.cpp + storage   │
 │        forumer_core from Forumer v0.3.0: accounts, signing, PoW,       │
-│        sealed private forums, previews, sync rules                     │
+│        sealed private forums, media sealing, previews, sync rules      │
+│        └─ libstorage.so: Logos Storage v0.6.0 node ── storage peers    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -51,7 +53,8 @@ Every build is signed with the same key, so you can install updates over the old
 - **WebView.** The WebView can't navigate away from the local page. A content security policy blocks outside resources, and post text is always rendered as plain text.
 - **Screens and clipboard.** The lock and recovery-phrase screens are kept out of screenshots and the recent-apps preview (`FLAG_SECURE`). Invite links are copied as sensitive, so Android 13+ doesn't preview them.
 - **Network input.** Everything from the network is checked before it's shown: signature, proof-of-work, timestamp, size, thread placement, and the flood limits of Forumer 0.3.0.
-- **Permissions.** The app asks for network access only.
+- **Pictures and videos.** Attached pictures are drawn again on the phone, so no location or camera details leave it. Each file is sealed before it goes into Storage (with a key from the file itself, or the private forum's key) and checked against the hash its author signed when it's opened. Opened files are kept in the app's private storage and deleted when you lock. The phone's storage node has one peer id for the whole app: when it says it holds a picture, anyone listening can link that picture's posts to this device, as with a desktop's node.
+- **Permissions.** The app asks for network access only. Files reach it only through the system picker.
 
 ## Build
 
@@ -60,7 +63,7 @@ npm ci
 bash android/build-apk.sh     # writes android/Forumer-<version>-android-arm64.apk
 ```
 
-On its first run, the script downloads the Android SDK and NDK, the nodejs-mobile runtime and Gradle. If `android/release.keystore` doesn't exist, it creates it. **Keep that keystore and back it up.** Every update has to be signed with it to install over the previous version, and the F-Droid repo serves APKs signed with it.
+On its first run, the script downloads the Android SDK and NDK, the nodejs-mobile runtime and Gradle, and builds the Logos Storage node (`native/storage/build-libstorage.sh`, 10 to 20 minutes once, needs Nim 2.2.14+, which it builds if missing). `FORUMER_STORAGE=0` builds without it: previews still work, full pictures, videos and attaching don't. If `android/release.keystore` doesn't exist, it creates it. **Keep that keystore and back it up.** Every update has to be signed with it to install over the previous version, and the F-Droid repo serves APKs signed with it.
 
 ## Release
 
@@ -84,7 +87,9 @@ cmake -S native -B native/build -DNODE_INCLUDE=<node>/include/node && cmake --bu
 | --- | --- |
 | `native/forumer_core` | Forumer's engine (C++), copied from [bristinWild/forumer](https://github.com/bristinWild/forumer) `lib/forumer_core` at v0.3.0 |
 | `native/bridge.cpp` | Stateless JSON calls into the engine: decode, verify, digests, limits |
-| `native/session.cpp` | The unlocked account: vault, personas, signing, private forums, previews |
+| `native/session.cpp` | The unlocked account: vault, personas, signing, private forums, previews, sealing and opening media |
+| `native/storage.cpp`, `native/storage/` | The phone's Logos Storage node: libstorage glue, its generated C header, build script |
+| `src/lib/forumer/media.ts` | Opening, attaching and answering for pictures and videos |
 | `src/lib/forumer/account.ts` | Node side of the session |
 | `src/lib/forumer/network.ts` | logos.dev light push, store and filter, one sync loop per forum |
 | `android/node/phone-node.ts` | The phone's local server |

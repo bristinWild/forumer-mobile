@@ -17,7 +17,7 @@ Forumer is a forum with no server. Posts travel over Logos Delivery, a peer-to-p
 <b>What the phone does and doesn't do</b>
 <ul>
 <li>The phone is a light client of logos.dev: it reads history from store nodes, sends through light push and follows forums through filter. It doesn't relay for others.</li>
-<li>Pictures show as previews. Full pictures and videos open in Forumer on a desktop, which runs a Logos Storage node.</li>
+<li>Pictures and videos: attach up to four pictures or one video, open them full size. They travel through Logos Storage, sealed, with a small preview over Delivery.</li>
 <li>No analytics, no trackers, no Google services. The app asks for network access only.</li>
 <li>Posts in the public forum are public. The logos.dev nodes serving your phone can see its IP address and which forum topics it follows, but not what's inside private forums.</li>
 </ul>

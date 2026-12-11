@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; media-src blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
     <title>Forumer</title>
     <link rel="icon" href="/logo.png" />
     <style>
@@ -114,6 +114,43 @@
       .media .ph { flex: 1; display: grid; place-items: center; color: var(--text3); }
       .media .ph svg { width: 34px; height: 34px; }
       .media figcaption { position: absolute; left: 8px; bottom: 8px; right: 8px; font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.55); padding: 4px 8px; border-radius: 8px; backdrop-filter: blur(4px); }
+
+      .media figure { cursor: pointer; }
+      .media figure.video .ph svg { width: 46px; height: 46px; color: var(--accent); }
+
+      /* Attachments in a composer. */
+      .attach-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: none; }
+      .attach-strip:empty { display: none; }
+      .att { position: relative; flex: none; width: 76px; height: 76px; border-radius: 14px; overflow: hidden; background: var(--field); border: 1px solid var(--border-soft); display: grid; place-items: center; color: var(--text3); }
+      .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .att .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; display: grid; place-items: center; }
+      .att .x svg { width: 12px; height: 12px; }
+      .att .state { position: absolute; left: 0; right: 0; bottom: 0; font-size: 10px; color: #fff; background: rgba(0, 0, 0, 0.6); padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .att .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width 0.3s; }
+      .att.failed { border-color: var(--failed); }
+      .att.failed .state { background: var(--failed); }
+      .attach { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--text2); background: var(--field); }
+      .attach svg { width: 22px; height: 22px; }
+      .attach-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+      .attach-row .hint { margin: 0; }
+
+      /* Full picture / video viewer. */
+      .viewer { position: fixed; inset: 0; z-index: 70; background: #000; display: flex; flex-direction: column; color: #fff; animation: fade 0.15s ease; }
+      .viewer .vbar { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; }
+      .viewer .vbar .grow { flex: 1; font-size: 14px; color: rgba(255, 255, 255, 0.8); }
+      .viewer .vbar button { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.12); }
+      .viewer .vbody { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; padding-bottom: env(safe-area-inset-bottom); }
+      .viewer .vbody img, .viewer .vbody video { max-width: 100%; max-height: 100%; min-width: 0; object-fit: contain; display: block; }
+      .viewer .vbody .under { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.35; filter: blur(2px); }
+      .viewer .vstatus { position: relative; width: min(420px, calc(100% - 40px)); background: rgba(20, 20, 30, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 18px; padding: 16px; text-align: center; }
+      .viewer .vstatus p { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+      .viewer .vstatus .meta { font-size: 12px; color: rgba(255, 255, 255, 0.6); margin: 8px 0 0; }
+      .viewer .track { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+      .viewer .track div { height: 100%; background: var(--accent); width: 0; transition: width 0.3s; }
+      .viewer .track.busy div { width: 30%; animation: slide 1.2s ease-in-out infinite; }
+      .viewer .vstatus .btn { margin-top: 12px; }
+      @keyframes fade { from { opacity: 0; } }
+      @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
       /* Following: the followed domains as a row of round tags. */
       .stories { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: none; }
@@ -320,6 +357,13 @@
       let replyDraft = "";
       const previewUrls = new Map();
       const previewAsked = new Map();
+      // Pictures and videos attached in a composer, kept outside the page so a
+      // repaint never drops them: { topic: [...], reply: [...] }.
+      const attached = { topic: [], reply: [] };
+      let topicDraft = { title: "", body: "", domains: null };
+      // Opened full pictures and videos (blob URLs), newest last.
+      const fullUrls = new Map();
+      let viewer = null;
 
       document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
 
@@ -694,9 +738,10 @@
         if (!list.length) return null;
         const box = el("div", "media" + (list.length === 1 ? " one" : ""));
         list.forEach((m, index) => {
-          const fig = el("figure");
           const video = m.mime.startsWith("video/");
+          const fig = el("figure", video ? "video" : "");
           const key = forum + "|" + item.id + "|" + index;
+          fig.addEventListener("click", (event) => { event.stopPropagation(); openViewer(item, index); });
           if (!video && previewUrls.has(key)) {
             const img = el("img");
             img.alt = "picture " + (index + 1);
@@ -706,7 +751,7 @@
             const ph = el("div", "ph");
             ph.append(icon(video ? "play" : "image"));
             fig.append(ph);
-            fig.append(el("figcaption", "", video ? "Video · " + m.mime.slice(6).toUpperCase() + " · " + size(m.size) + " · opens in Forumer on a desktop" : m.preview ? "Loading preview…" : "Picture · " + size(m.size) + " · asking peers for a preview"));
+            fig.append(el("figcaption", "", video ? "Video · " + m.mime.slice(6).toUpperCase() + " · " + size(m.size) + " · tap to play" : m.preview ? "Loading preview…" : "Picture · " + size(m.size) + " · tap to open"));
             if (!video && m.preview) loadPreview(item.id, index);
           }
           box.append(fig);
@@ -727,6 +772,347 @@
         } catch {
           previewAsked.delete(key);
         }
+      }
+      // ── Pictures and videos ───────────────────────────────────────────────
+      // Binary requests go straight to the phone's server (same origin): the
+      // Java bridge carries text only.
+      function rawFetch(url, options) {
+        const headers = new Headers(options && options.headers);
+        headers.set("x-forumer-token", accessToken);
+        return fetch(url, Object.assign({}, options, { headers }));
+      }
+      const MAX_IMAGE = 5 * 1024 * 1024;
+      const MAX_VIDEO = 25 * 1024 * 1024;
+      const MAX_PREVIEW = 96 * 1024;
+      function canvasBlob(canvas, type, quality) {
+        return new Promise((resolve) => canvas.toBlob((b) => resolve(b), type, quality));
+      }
+      async function decodeImage(file) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = new Image();
+          img.decoding = "async";
+          img.src = url;
+          await img.decode();
+          if (!img.naturalWidth || !img.naturalHeight) throw new Error("empty");
+          return img;
+        } catch {
+          throw new Error("This picture's format can't be read here. Use a JPEG, PNG or WebP.");
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      }
+      function drawn(img, edge, background) {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const scale = Math.min(1, edge / Math.max(w, h));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext("2d");
+        if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return canvas;
+      }
+      function usesAlpha(img) {
+        const c = drawn(img, 96);
+        const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+        return false;
+      }
+      // As Forumer on a desktop (image_prep.cpp): drawn again (no location or
+      // camera details survive), at most 2048 px, JPEG unless it's see-through,
+      // and a small JPEG preview of at most 96 KB that travels with the post.
+      async function prepareImage(file) {
+        const img = await decodeImage(file);
+        const alpha = file.type === "image/png" || file.type === "image/webp" ? usesAlpha(img) : false;
+        let edge = 2048;
+        let blob = null;
+        for (let i = 0; i < 6; i++) {
+          blob = alpha ? await canvasBlob(drawn(img, edge), "image/png") : await canvasBlob(drawn(img, edge, "#fff"), "image/jpeg", 0.85);
+          if (blob && blob.size <= MAX_IMAGE) break;
+          edge = Math.round(edge * 0.75);
+          blob = null;
+        }
+        if (!blob) throw new Error("That picture is too large even after shrinking it.");
+        let preview = null;
+        for (const e of [640, 480, 360, 240]) {
+          for (const q of [0.72, 0.6, 0.5]) {
+            const p = await canvasBlob(drawn(img, e, "#fff"), "image/jpeg", q);
+            if (p && p.size <= MAX_PREVIEW) { preview = p; break; }
+          }
+          if (preview) break;
+        }
+        return { blob, preview };
+      }
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = () => reject(new Error("Couldn't read the preview."));
+          reader.readAsDataURL(blob);
+        });
+      }
+      function attachButton(kind, before) {
+        const input = el("input");
+        input.type = "file";
+        input.accept = "image/jpeg,image/png,image/webp,video/mp4,video/webm";
+        input.multiple = true;
+        input.hidden = true;
+        input.addEventListener("change", () => {
+          const files = Array.from(input.files || []);
+          input.value = "";
+          addFiles(kind, files);
+        });
+        const b = button(null, "attach", () => { if (before) before(); input.click(); }, "Attach pictures or a video");
+        b.append(icon("image"), input);
+        return b;
+      }
+      function addFiles(kind, files) {
+        const list = attached[kind];
+        for (const file of files) {
+          const video = /^video\//.test(file.type);
+          const hasVideo = list.some((a) => a.video);
+          if ((video && list.length) || hasVideo) { toast("A post carries up to 4 pictures, or 1 video on its own."); break; }
+          if (list.length >= 4) { toast("Up to 4 pictures per post."); break; }
+          if (video && !/^video\/(mp4|webm)$/.test(file.type)) { toast("Videos go as MP4 or WebM."); continue; }
+          if (video && file.size > MAX_VIDEO) { toast("Videos are at most 25 MB: trim it first."); continue; }
+          const a = { kind, key: Math.random().toString(36).slice(2), forum, video, id: "", state: "preparing", bytes: 0, total: file.size, error: "", thumb: "" };
+          list.push(a);
+          startAttachment(a, file);
+        }
+        renderStrip(kind);
+      }
+      async function startAttachment(a, file) {
+        try {
+          let body = file;
+          let preview = null;
+          if (!a.video) {
+            const prepared = await prepareImage(file);
+            body = prepared.blob;
+            preview = prepared.preview;
+            a.thumb = URL.createObjectURL(preview || prepared.blob);
+          }
+          if (!attached[a.kind].includes(a)) return;
+          a.state = "sealing";
+          renderChip(a);
+          const response = await rawFetch("/api/media/attach?forum=" + encodeURIComponent(a.forum), { method: "POST", body });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || "The phone didn't take that file.");
+          a.id = data.id;
+          if (!attached[a.kind].includes(a)) { post("/api/media/remove", { id: a.id }).catch(() => {}); return; }
+          if (preview) await post("/api/media/preview", { id: a.id, jpegBase64: await blobToBase64(preview) });
+          pollAttachment(a);
+        } catch (err) {
+          a.state = "failed";
+          a.error = err instanceof Error ? err.message : "That file couldn't be attached.";
+          renderChip(a);
+          toast(a.error);
+        }
+      }
+      async function pollAttachment(a) {
+        while (attached[a.kind].includes(a) && a.id) {
+          try {
+            const s = await getJson("/api/media/attachment?id=" + a.id);
+            a.state = s.state; a.bytes = s.bytes; a.total = s.total || a.total; a.error = s.error || "";
+          } catch (err) {
+            a.state = "failed"; a.error = err.message;
+          }
+          renderChip(a);
+          if (a.state === "ready" || a.state === "failed") return;
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
+      function chipText(a) {
+        if (a.state === "preparing") return a.video ? "reading…" : "shrinking…";
+        if (a.state === "sealing") return "sealing…";
+        if (a.state === "uploading") return a.total ? "storing " + Math.min(99, Math.round((a.bytes / a.total) * 100)) + "%" : "storing…";
+        if (a.state === "ready") return a.video ? "video · " + size(a.total) : "ready";
+        return "failed";
+      }
+      function renderChip(a) {
+        const node = document.querySelector('[data-att="' + a.key + '"]');
+        if (!node) return;
+        node.classList.toggle("failed", a.state === "failed");
+        const st = node.querySelector(".state");
+        if (st) st.textContent = chipText(a);
+        const bar = node.querySelector(".bar");
+        if (bar) bar.style.width = a.state === "uploading" && a.total ? Math.round((a.bytes / a.total) * 100) + "%" : "0";
+        if (a.thumb && !node.querySelector("img")) {
+          const ph = node.querySelector(".ph");
+          if (ph) ph.remove();
+          const img = el("img");
+          img.src = a.thumb;
+          node.prepend(img);
+        }
+      }
+      function attachStrip(kind) {
+        const strip = el("div", "attach-strip");
+        strip.dataset.strip = kind;
+        fillStrip(strip, kind);
+        return strip;
+      }
+      function fillStrip(strip, kind) {
+        strip.innerHTML = "";
+        for (const a of attached[kind]) {
+          if (a.forum !== forum) continue;
+          const node = el("div", "att");
+          node.dataset.att = a.key;
+          if (a.thumb) { const img = el("img"); img.src = a.thumb; node.append(img); }
+          else { const ph = el("span", "ph"); ph.append(icon(a.video ? "play" : "image")); node.append(ph); }
+          node.append(el("div", "bar"), el("div", "state", chipText(a)), button(icon("x"), "x", () => removeAttachment(kind, a), "Remove"));
+          if (a.state === "failed") node.classList.add("failed");
+          node.addEventListener("click", () => { if (a.state === "failed") toast(a.error); });
+          strip.append(node);
+        }
+      }
+      function renderStrip(kind) {
+        const strip = document.querySelector('[data-strip="' + kind + '"]');
+        if (strip) fillStrip(strip, kind);
+        attached[kind].forEach(renderChip);
+      }
+      function removeAttachment(kind, a) {
+        attached[kind] = attached[kind].filter((x) => x !== a);
+        if (a.id) post("/api/media/remove", { id: a.id }).catch(() => {});
+        if (a.thumb) URL.revokeObjectURL(a.thumb);
+        renderStrip(kind);
+      }
+      function clearAttachments(kind, remove) {
+        for (const a of attached[kind]) {
+          if (remove && a.id) post("/api/media/remove", { id: a.id }).catch(() => {});
+          if (a.thumb) URL.revokeObjectURL(a.thumb);
+        }
+        attached[kind] = [];
+        renderStrip(kind);
+      }
+      // The attachments to send, or null (with the reason shown) if one isn't ready.
+      function readyAttachments(kind, error) {
+        const list = attached[kind].filter((a) => a.forum === forum);
+        if (list.some((a) => a.state === "failed")) { error.textContent = "Remove the attachment that failed first."; return null; }
+        if (list.some((a) => a.state !== "ready")) { error.textContent = "Wait a moment: the attachments are still being stored."; return null; }
+        return list.map((a) => a.id);
+      }
+
+      // The viewer: fetches the full picture or video through the phone's
+      // storage node, then shows it.
+      function openViewer(item, index) {
+        const m = (item.media || [])[index];
+        if (!m) return;
+        closeViewer();
+        const key = forum + "|" + item.id + "|" + index;
+        viewer = { key, forum, postId: item.id, index, mime: m.mime, size: m.size, count: item.media.length, started: Date.now(), closed: false };
+        const node = el("div", "viewer");
+        const bar = el("div", "vbar");
+        bar.append(button(icon("x"), "", closeViewer, "Close"), el("div", "grow", (m.mime.startsWith("video/") ? "Video" : "Picture") + (item.media.length > 1 ? " " + (index + 1) + " of " + item.media.length : "") + " · " + size(m.size)));
+        const body = el("div", "vbody");
+        node.append(bar, body);
+        viewer.node = node;
+        viewer.body = body;
+        document.body.append(node);
+        if (fullUrls.has(key)) { showFull(viewer, fullUrls.get(key)); return; }
+        viewerStatus(viewer, { state: "lookup" });
+        runViewer(viewer, true);
+      }
+      function closeViewer() {
+        if (!viewer) return false;
+        viewer.closed = true;
+        const v = viewer.node && viewer.node.querySelector("video");
+        if (v) v.pause();
+        if (viewer.node) viewer.node.remove();
+        viewer = null;
+        return true;
+      }
+      async function runViewer(v, start) {
+        let s;
+        try {
+          s = start
+            ? await post("/api/media/fetch", { forum: v.forum, post: v.postId, index: v.index })
+            : await getJson("/api/media/state?forum=" + encodeURIComponent(v.forum) + "&post=" + v.postId + "&i=" + v.index);
+        } catch (err) {
+          if (!v.closed) viewerStatus(v, { state: "failed", error: err.message });
+          return;
+        }
+        if (v.closed) return;
+        if (s.state === "ready") {
+          try {
+            const response = await rawFetch("/api/media/file?forum=" + encodeURIComponent(v.forum) + "&post=" + v.postId + "&i=" + v.index);
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "It didn't open.");
+            const blob = await response.blob();
+            const url = URL.createObjectURL(new Blob([blob], { type: v.mime }));
+            fullUrls.set(v.key, url);
+            while (fullUrls.size > 6) {
+              const [oldKey, oldUrl] = fullUrls.entries().next().value;
+              fullUrls.delete(oldKey);
+              URL.revokeObjectURL(oldUrl);
+            }
+            if (!v.closed) showFull(v, url);
+          } catch (err) {
+            if (!v.closed) viewerStatus(v, { state: "failed", error: err.message });
+          }
+          return;
+        }
+        viewerStatus(v, s);
+        if (s.state === "failed") return;
+        setTimeout(() => runViewer(v, false), 800);
+      }
+      function viewerStatus(v, s) {
+        v.body.innerHTML = "";
+        const pv = previewUrls.get(v.key);
+        if (pv) { const under = el("img", "under"); under.src = pv; v.body.append(under); }
+        const box = el("div", "vstatus");
+        const track = el("div", "track");
+        const fill = el("div");
+        track.append(fill);
+        let text = "Asking the forum who holds it…";
+        let meta = "";
+        const waited = Math.round((Date.now() - v.started) / 1000);
+        if (s.state === "lookup" || s.state === "none") {
+          track.classList.add("busy");
+          if (waited > 20) meta = "Still looking (" + waited + " s). Its holders may be offline, or on a network this phone can't reach.";
+          if (s.holders) text = s.holders === 1 ? "A holder answered: connecting…" : s.holders + " holders answered: connecting…";
+        } else if (s.state === "download") {
+          const pct = s.total ? Math.min(100, Math.round((s.bytes / s.total) * 100)) : 0;
+          fill.style.width = pct + "%";
+          text = "Downloading · " + pct + "%";
+          meta = size(s.bytes || 0) + " of " + size(s.total || v.size);
+        } else if (s.state === "opening") {
+          track.classList.add("busy");
+          text = "Checking it's the file the post names…";
+        } else if (s.state === "failed") {
+          text = s.error || "Couldn't fetch it.";
+        }
+        box.append(el("p", "", text));
+        if (s.state !== "failed") box.append(track);
+        if (meta) box.append(el("p", "meta", meta));
+        if (s.state === "failed") {
+          box.append(button("Try again", "btn accent", () => { v.started = Date.now(); viewerStatus(v, { state: "lookup" }); runViewer(v, true); }));
+        }
+        v.body.append(box);
+      }
+      function showFull(v, url) {
+        v.body.innerHTML = "";
+        if (v.mime.startsWith("video/")) {
+          const video = el("video");
+          video.controls = true;
+          video.playsInline = true;
+          video.setAttribute("controlslist", "nodownload nofullscreen");
+          video.src = url;
+          v.body.append(video);
+          video.play().catch(() => {});
+        } else {
+          const img = el("img");
+          img.alt = "picture";
+          img.src = url;
+          v.body.append(img);
+        }
+      }
+      function forgetMediaPage() {
+        closeViewer();
+        for (const url of fullUrls.values()) URL.revokeObjectURL(url);
+        fullUrls.clear();
+        clearAttachments("topic", false);
+        clearAttachments("reply", false);
+        topicDraft = { title: "", body: "", domains: null };
       }
       function askPreviews(ids) {
         if (!ids.length) return;
@@ -979,6 +1365,8 @@
         ctx.append(as, el("span", "mono", hint(d)));
         if (parentId && parentId !== topic.id) ctx.append(button("· replying to a comment ✕", "", () => { parentId = topic.id; replyDraft = text.value; repaint(); }));
         const row = el("div", "row");
+        const strip = attachStrip("reply");
+        const clip = attachButton("reply", () => { replyDraft = text.value; });
         const text = el("textarea");
         text.rows = 1;
         text.placeholder = "Write a reply…";
@@ -992,17 +1380,20 @@
         send.type = "submit";
         send.setAttribute("aria-label", "Send reply");
         send.append(icon("send"));
-        row.append(text, send);
+        row.append(clip, text, send);
         const error = el("p", "error", "");
-        inner.append(ctx, row, error);
+        inner.append(ctx, strip, row, error);
         barEl.append(inner);
         barEl.addEventListener("submit", async (event) => {
           event.preventDefault();
-          if (!text.value.trim()) return;
-          await sendPost("/api/reply", { body: text.value, root: topic.id, parent: parentId || topic.id, disclosure: d }, send, error, () => {
+          if (!text.value.trim() && !attached.reply.length) return;
+          const ids = readyAttachments("reply", error);
+          if (!ids) return;
+          await sendPost("/api/reply", { body: text.value, root: topic.id, parent: parentId || topic.id, disclosure: d, attachments: ids }, send, error, () => {
             replyDraft = "";
             parentId = topic.id;
             replyAs = null;
+            clearAttachments("reply", false);
             repaint();
           });
         });
@@ -1039,12 +1430,17 @@
         titleInput.required = true;
         titleInput.maxLength = 200;
         titleInput.placeholder = "Title";
+        titleInput.value = topicDraft.title;
+        titleInput.addEventListener("input", () => { topicDraft.title = titleInput.value; });
         const body = el("textarea", "composer-body");
         body.placeholder = "What do you want to ask or share?";
+        body.value = topicDraft.body;
+        body.addEventListener("input", () => { topicDraft.body = body.value; });
         const domains = el("input", "f");
         domains.type = "text";
         domains.placeholder = "Domains: privacy, campus (up to 3)";
-        domains.value = domain || "";
+        domains.value = topicDraft.domains != null ? topicDraft.domains : domain || "";
+        domains.addEventListener("input", () => { topicDraft.domains = domains.value; });
         const suggestions = el("div", "pills");
         const typed = () => domains.value.split(",").map((item) => item.trim().toLowerCase().replace(/^#/, "")).filter(Boolean);
         function refreshSuggestions() {
@@ -1058,11 +1454,17 @@
         domains.addEventListener("input", refreshSuggestions);
         refreshSuggestions();
         const error = el("p", "error", "");
-        form.append(head, seg, who, titleInput, body, domains, suggestions, el("p", "hint", "Pictures and videos are attached in Forumer on a desktop for now; the phone shows their previews."), error);
+        const attachRow = el("div", "attach-row");
+        attachRow.append(attachButton("topic"), el("p", "hint", "Up to 4 pictures or 1 video (25 MB). Pictures are re-encoded here, without their location or camera details."));
+        form.append(head, seg, who, titleInput, body, attachStrip("topic"), attachRow, domains, suggestions, error);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          await sendPost("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value, disclosure: chosen }, send, error, () => {
+          const ids = readyAttachments("topic", error);
+          if (!ids) return;
+          await sendPost("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value, disclosure: chosen, attachments: ids }, send, error, () => {
             topicAs = null;
+            topicDraft = { title: "", body: "", domains: null };
+            clearAttachments("topic", false);
             if (history.state && history.state.composer && history.state.depth > 0) history.back();
             else { composer = false; repaint(); }
           });
@@ -1070,7 +1472,7 @@
         const scrim = el("div", "scrim");
         scrim.addEventListener("click", dismissComposer);
         document.body.append(scrim, form);
-        titleInput.focus();
+        if (!titleInput.value) titleInput.focus();
       }
       async function sendPost(path, extra, sendButton, error, done) {
         sendButton.disabled = true;
@@ -1301,6 +1703,14 @@
         for (const persona of mutes) g.append(groupItem("mute", persona, "", () => {}, button("Unmute", "btn line", () => { sheet = { kind: "mute", persona }; repaint(); })));
         page.append(g);
         page.append(el("div", "group-label", "Network"), el("p", "hint", connectionText() + ". This phone is a light client of logos.dev (store, light push, filter). The nodes serving it see its IP address and which forum topics it follows, not what's in private forums."));
+        const storageNote = el("p", "hint", "Pictures and videos: …");
+        page.append(el("div", "group-label", "Pictures and videos"), storageNote);
+        getJson("/api/media/status").then((st) => {
+          if (!st.available) storageNote.textContent = "This build has no storage node: posts show picture previews, but full pictures, videos and attaching need the build with Logos Storage.";
+          else if (st.state === "running") storageNote.textContent = "Storage node running · " + (st.peer ? st.peer.slice(0, 10) + "…" + st.peer.slice(-6) : "") + " · " + st.addrs.length + " address(es). When someone opens a picture you posted, their device fetches it from this phone while the app is open; on mobile data, other devices often can't reach it.";
+          else if (st.state === "failed") storageNote.textContent = "The storage node didn't start: " + st.error;
+          else storageNote.textContent = "The storage node starts when you open or attach a picture or video. It uses your connection while Forumer is open.";
+        }).catch(() => {});
         page.append(button("Lock", "btn accent big", lock));
       }
       function paintMissed() {
@@ -1410,6 +1820,7 @@
       // ── Back button, keyboard ─────────────────────────────────────────────
       window.forumerBack = function () {
         if (!document.querySelector("#login").hidden) return false;
+        if (closeViewer()) return true;
         if (sheet) { sheet = null; repaint(); return true; }
         if (searching) { searching = false; query = ""; repaint(); return true; }
         if (history.state && history.state.depth > 0) {
@@ -1484,6 +1895,7 @@
         me = null; feed = null; sheet = null; composer = false; screen = "home"; openId = null;
         for (const url of previewUrls.values()) URL.revokeObjectURL(url);
         previewUrls.clear();
+        forgetMediaPage();
         previewAsked.clear();
         mutes = new Set();
         page.innerHTML = "";

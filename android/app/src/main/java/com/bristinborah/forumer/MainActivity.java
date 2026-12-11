@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -15,6 +17,8 @@ import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -34,7 +38,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -56,6 +62,10 @@ public class MainActivity extends ComponentActivity {
     private WebView forumView;
     // A Forumer link that opened the app before the page was ready.
     private String waitingLink;
+    // The page's file input waiting for the system picker (pictures and videos
+    // to attach). Only what the user picks reaches the page.
+    private ValueCallback<Uri[]> pickerCallback;
+    private ActivityResultLauncher<Intent> picker;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,6 +83,12 @@ public class MainActivity extends ComponentActivity {
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(root);
+        picker = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            ValueCallback<Uri[]> callback = pickerCallback;
+            pickerCallback = null;
+            if (callback == null) return;
+            callback.onReceiveValue(pickedUris(result.getResultCode(), result.getData()));
+        });
         status = findViewById(R.id.status);
         statusScroll = findViewById(R.id.status_scroll);
         // Starts locked: the lock screen is the first thing the page shows.
@@ -194,6 +210,21 @@ public class MainActivity extends ComponentActivity {
                     }
                 }
             });
+            web.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                    if (pickerCallback != null) pickerCallback.onReceiveValue(null);
+                    pickerCallback = callback;
+                    try {
+                        picker.launch(pickerIntent(params));
+                    } catch (Throwable error) {
+                        pickerCallback = null;
+                        callback.onReceiveValue(null);
+                        return false;
+                    }
+                    return true;
+                }
+            });
             web.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -206,6 +237,31 @@ public class MainActivity extends ComponentActivity {
                     Collections.singletonMap("X-Forumer-Token", token)
             );
         });
+    }
+
+    // Pictures and videos only, the types Forumer posts (forumer_core media.h).
+    private static Intent pickerIntent(WebChromeClient.FileChooserParams params) {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"});
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        return intent;
+    }
+
+    private static Uri[] pickedUris(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK || data == null) return null;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount() && i < 4; i++) {
+                Uri uri = data.getClipData().getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        return uris.isEmpty() ? null : uris.toArray(new Uri[0]);
     }
 
     private void wireBack(WebView web) {
