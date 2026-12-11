@@ -11,7 +11,7 @@ endif()
 
 add_subdirectory(forumer_core)
 
-add_library(forumer_engine SHARED addon.cpp bridge.cpp)
+add_library(forumer_engine SHARED addon.cpp bridge.cpp session.cpp)
 set_target_properties(forumer_engine PROPERTIES PREFIX "" SUFFIX ".node" OUTPUT_NAME "forumer_engine")
 target_include_directories(forumer_engine PRIVATE "${NODE_INCLUDE}")
 target_compile_definitions(forumer_engine PRIVATE NAPI_VERSION=8 NODE_GYP_MODULE_NAME=forumer_engine)

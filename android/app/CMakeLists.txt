@@ -20,6 +20,7 @@ add_subdirectory(${FORUMER_NATIVE}/forumer_core ${CMAKE_BINARY_DIR}/forumer_core
 
 add_library(forumer_engine SHARED
     ${FORUMER_NATIVE}/bridge.cpp
+    ${FORUMER_NATIVE}/session.cpp
     ${FORUMER_NATIVE}/addon.cpp)
 target_include_directories(forumer_engine PRIVATE ${CMAKE_SOURCE_DIR}/libnode/include/node)
 target_compile_definitions(forumer_engine PRIVATE NAPI_VERSION=8 NODE_GYP_MODULE_NAME=forumer_engine)

@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "bridge_internal.h"
 
 #include <sodium.h>
 
@@ -18,7 +19,7 @@
 #include "forumer_core/thread.h"
 
 namespace forumer_bridge {
-namespace {
+namespace detail {
 
 using json = nlohmann::json;
 using forumer::Bytes;
@@ -43,7 +44,7 @@ void ensureCrypto() {
     (void)ready;
 }
 
-std::string fail(const std::string& error, int status = 400) {
+std::string fail(const std::string& error, int status) {
     return json{{"ok", false}, {"error", error}, {"status", status}}.dump();
 }
 
@@ -63,7 +64,9 @@ std::string b64(const uint8_t* data, size_t size) {
 std::string b64(const std::vector<uint8_t>& bytes) { return b64(bytes.data(), bytes.size()); }
 
 bool unb64(const std::string& text, std::vector<uint8_t>& out) {
-    if (text.empty() || text.size() > 80'000) return false;
+    // Image-preview pieces (mprev) are the largest messages, up to
+    // sync::kMaxPreviewPayload bytes before base64.
+    if (text.empty() || text.size() > 200'000) return false;
     out.assign(text.size(), 0);
     size_t len = 0;
     if (sodium_base642bin(out.data(), out.size(), text.data(), text.size(), nullptr, &len, nullptr,
@@ -407,6 +410,27 @@ std::string decode(const json& req) {
     if (decoded.message->type == sync::MessageType::Post && decoded.message->post) {
         return succeed(json{{"type", "post"}, {"post", postJson(*decoded.message->post)}});
     }
+    // Forumer 0.2.4+ also sends image messages on the forum topic. They must
+    // not be read as digests: an empty "have" would ask us to re-send everything.
+    if (decoded.message->type == sync::MessageType::Preview) {
+        const sync::PreviewPart& part = decoded.message->preview;
+        return succeed(json{{"type", "preview"},
+                            {"postId", part.postId},
+                            {"index", part.index},
+                            {"part", part.part},
+                            {"parts", part.parts},
+                            {"signatureHex", forumer::toHex(part.signature)},
+                            {"dataBase64", b64(part.data)}});
+    }
+    if (decoded.message->type == sync::MessageType::MediaAsk) {
+        return succeed(json{{"type", "mask"}, {"cid", decoded.message->media.cid}});
+    }
+    if (decoded.message->type == sync::MessageType::MediaHere) {
+        return succeed(json{{"type", "mhere"}, {"cid", decoded.message->media.cid}});
+    }
+    if (decoded.message->type != sync::MessageType::Digest && decoded.message->type != sync::MessageType::Range) {
+        return fail("That message is not a Forumer post.");
+    }
     const sync::Digest& digest = decoded.message->digest;
     const char* type = decoded.message->type == sync::MessageType::Range ? "range" : "digest";
     return succeed(json{{"type", type},
@@ -510,10 +534,13 @@ std::string dispatch(const json& req) {
     if (op == "acceptTimestamp") return timestampOk(req);
     if (op == "withinLimit") return limit(req);
     if (op == "historyStart") return historyStart(req);
+    if (auto handled = sessionCall(op, req)) return *handled;
     return fail("The Forumer engine does not know that request.");
 }
 
-}  // namespace
+}  // namespace detail
+
+using namespace detail;
 
 std::string call(std::string_view request) {
     ensureCrypto();
