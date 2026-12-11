@@ -221,6 +221,16 @@ std::string constants() {
                         {"floodWindowMs", flood::kWindowMs},
                         {"maxTopics", flood::kMaxTopics},
                         {"maxReplies", flood::kMaxReplies},
+                        {"dayMs", flood::kDayMs},
+                        {"maxTopicsPerArrival", flood::maxPerArrival(post::Kind::Post)},
+                        {"maxRepliesPerArrival", flood::maxPerArrival(post::Kind::Reply)},
+                        {"maxTopicsPerDay", flood::maxPerDay(post::Kind::Post)},
+                        {"maxRepliesPerDay", flood::maxPerDay(post::Kind::Reply)},
+                        {"newKeyPerMinute", flood::kNewKeyPerMinute},
+                        {"newKeyBurst", flood::kNewKeyBurst},
+                        {"powPriority", flood::kPriorityPowBits},
+                        {"priorityPerMinute", flood::kPriorityPerMinute},
+                        {"priorityBurst", flood::kPriorityBurst},
                         {"powPersona", kPowBits},
                         {"powAnonymous", kAnonymousPowBits},
                         {"maxBodyBytes", post::kMaxBody},
@@ -287,6 +297,15 @@ std::string signPost(const json& req) {
     if (!disclosure) return fail("Choose persona, a name, or anonymous.");
     auto persona = personaFromSeed(req.value("seedHex", ""));
     if (!persona) return fail("The signing key on this phone is missing.");
+    if (*disclosure == identity::Disclosure::Anonymous) {
+        // Forumer signs every anonymous post with a one-time key (review F1),
+        // so it can't be linked to the persona or to other anonymous posts.
+        // The key is thrown away after signing.
+        const SecretBytes oneTime = forumer::crypto::randomSecret(forumer::crypto::kSeedBytes);
+        auto keys = forumer::crypto::signingKeyPairFromSeed(oneTime);
+        if (!keys) return fail("Could not make a one-time key.");
+        persona->keys = std::move(*keys);
+    }
     int powBits = defaultPow(*disclosure);
     if (req.contains("powBits")) {
         if (!req["powBits"].is_number_integer()) return fail("Bad proof-of-work setting.");

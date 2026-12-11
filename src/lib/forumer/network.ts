@@ -42,13 +42,16 @@ import {
   withinLimit,
 } from "@/lib/forumer/codec";
 
+// The logos.dev store nodes of Logos Testnet v0.4, as Forumer 0.3.0 lists them
+// (src/forumer_backend.cpp). The fleet was redeployed for v0.4, so the peer ids
+// before it no longer answer.
 const STORE_PEERS = [
-  "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby",
-  "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH",
-  "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397",
-  "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH",
-  "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
-  "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
+  "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmQabBHENv6kgCHAT8Cic517WQqE6RRtrmKVRCDVfazVNj",
+  "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmHCgyhHbfhoSdWcsU1ka7Dpx9ZEXfi2qDqSGL2RwnNv4t",
+  "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkwEoBh8ALMQDQbK2augCbpc4Ex8mt4e2JWpP9xnSPetoi",
+  "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm9FDUrL2iGDsEFYntjLAFrZEoENgEYjHvPvM14acFCZ3Z",
+  "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmGrh92YTu2UpCHeY8tWAfUhwCkzt48zcX2jjrimQrbEbq",
+  "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4e3iRT5XumvXDGy2Xa2XybTJsLtqkTiEQacjs2zq661K",
 ];
 
 function storePeers(): string[] {
@@ -94,6 +97,67 @@ let archiveAttempts = 0;
 let querying = false;
 let archive: StoreArchive = { state: "asking", messages: 0, posts: 0, peer: "" };
 const personaHits = new Map<string, { kind: ForumerPost["kind"]; at: number }[]>();
+// Keys with at least one post held, hex. Used for the new-key budget and for
+// mining a key's first post harder (Forumer 0.2.4, flood.h layer 3).
+const knownAuthors = new Set<string>();
+// When each key's posts reached us (live only), for the arrival limit (flood.h 2a).
+const arrivals = new Map<string, { kind: ForumerPost["kind"]; at: number }[]>();
+// While importing from a store node or our own history walk, posts are held to
+// a per-day limit instead of the live ones (flood.h 2b).
+let storeImport = false;
+let historyFrom = 0;
+let historyTo = 0;
+// Delivery 0.4 nodes can drop and re-take a connection while messages still
+// flow. A peer that answered in the last five minutes counts as connected, as
+// in Forumer 0.3.0.
+const FLOWING_WINDOW_MS = 5 * 60 * 1000;
+let lastContactMs = 0;
+
+class Bucket {
+  private tokens: number;
+  private at = Date.now();
+  constructor(private readonly perMinute: number, private readonly burst: number) {
+    this.tokens = burst;
+  }
+  take(now = Date.now()): boolean {
+    this.tokens = Math.min(this.burst, this.tokens + ((now - this.at) / 60_000) * this.perMinute);
+    this.at = now;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+const newKeyBudget = new Bucket(protocolConstants().newKeyPerMinute, protocolConstants().newKeyBurst);
+const priorityKeyBudget = new Bucket(protocolConstants().priorityPerMinute, protocolConstants().priorityBurst);
+
+function keyHex(key: Uint8Array): string {
+  let out = "";
+  for (const b of key) out += b.toString(16).padStart(2, "0");
+  return out;
+}
+
+/** Whether any post held on this phone is signed by this key. */
+export function hasAuthor(publicKey: Uint8Array): boolean {
+  return knownAuthors.has(keyHex(publicKey));
+}
+
+function arrivedRecently(post: ForumerPost, now: number): number {
+  const key = keyHex(post.publicKey);
+  const recent = (arrivals.get(key) ?? []).filter((hit) => now - hit.at < protocol.floodWindowMs);
+  arrivals.set(key, recent);
+  return recent.filter((hit) => hit.kind === post.kind).length;
+}
+
+function noteArrival(post: ForumerPost, now: number) {
+  const key = keyHex(post.publicKey);
+  const recent = arrivals.get(key) ?? [];
+  recent.push({ kind: post.kind, at: now });
+  arrivals.set(key, recent);
+}
+
+function noteContact() {
+  lastContactMs = Date.now();
+}
 
 function personaAllowed(author: string, kind: ForumerPost["kind"]): boolean {
   const now = Date.now();
@@ -160,8 +224,10 @@ export async function getRelayStatus(): Promise<RelayStatus> {
       peerReady(waku, Protocols.Store),
       peerReady(waku, Protocols.LightPush),
     ]);
-    const state = store && lightPush ? "ready" : store || lightPush ? "limited" : "down";
-    return { state, peers: peers.length, store, lightPush, detail: statusDetail(store, lightPush) };
+    const flowing = lastContactMs > 0 && Date.now() - lastContactMs < FLOWING_WINDOW_MS;
+    const state = (store && lightPush) || flowing ? "ready" : store || lightPush ? "limited" : "down";
+    const detail = store && lightPush ? statusDetail(store, lightPush) : flowing ? "A logos.dev peer answered in the last five minutes." : statusDetail(store, lightPush);
+    return { state, peers: peers.length, store, lightPush, detail };
   } catch (error) {
     const raw = error instanceof Error ? error.message : "";
     const detail = /failed to fetch|fetch failed|getaddrinfo|ENOTFOUND|EAI_AGAIN/i.test(raw)
@@ -188,6 +254,7 @@ function statusDetail(store: boolean, lightPush: boolean): string {
 function remember(post: ForumerPost, wire?: Uint8Array) {
   if (!held.has(post.id)) heldChanges += 1;
   held.set(post.id, post);
+  knownAuthors.add(keyHex(post.publicKey));
   if (wire) wires.set(post.id, wire);
   seenOnWire.set(post.id, Date.now());
 }
@@ -208,16 +275,39 @@ function authorCount(post: ForumerPost): number {
   return count;
 }
 
-function incomingOk(post: ForumerPost): boolean {
+function authorCountSince(post: ForumerPost, spanMs: number): number {
+  const from = post.timestampMs - spanMs;
+  let count = 0;
+  for (const other of held.values()) {
+    if (other.kind !== post.kind || other.id === post.id || !sameKey(other.publicKey, post.publicKey)) continue;
+    if (other.timestampMs >= from && other.timestampMs < post.timestampMs) count += 1;
+  }
+  return count;
+}
+
+function fromHistory(post: ForumerPost): boolean {
+  return storeImport || (historyTo > 0 && post.timestampMs >= historyFrom && post.timestampMs < historyTo);
+}
+
+// The checks Forumer 0.3.0 makes before storing a post (ForumerBackend::checkPost).
+function incomingOk(post: ForumerPost, bulk: boolean, now: number): boolean {
   if (post.forum !== FORUM) return false;
   try {
     verifyPost(post);
   } catch {
     return false;
   }
-  if (!acceptTimestamp(post.timestampMs, Date.now())) return false;
+  if (!acceptTimestamp(post.timestampMs, now)) return false;
   if (post.kind === "reply" && placementProblem(post, held.get(post.parent))) return false;
-  return withinLimit(post.kind, authorCount(post));
+  if (!withinLimit(post.kind, authorCount(post))) return false;
+  if (!bulk) {
+    const max = post.kind === "post" ? protocol.maxTopicsPerArrival : protocol.maxRepliesPerArrival;
+    if (arrivedRecently(post, now) >= max) return false;
+  } else {
+    const max = post.kind === "post" ? protocol.maxTopicsPerDay : protocol.maxRepliesPerDay;
+    if (authorCountSince(post, protocol.dayMs) >= max) return false;
+  }
+  return true;
 }
 
 function postsIn(sinceMs: number, untilMs = 0): ForumerPost[] {
@@ -281,13 +371,32 @@ function answerDigest(waku: LightNode, digest: DigestMessage, ranged: boolean) {
 function acceptWire(payload: Uint8Array, live: boolean) {
   const decoded = decodePayload(payload);
   if (!decoded) return;
+  noteContact();
   if (decoded.type === "post") {
-    if (held.has(decoded.post.id)) {
-      seenOnWire.set(decoded.post.id, Date.now());
+    const post = decoded.post;
+    if (held.has(post.id)) {
+      // Only a copy that verifies counts as seen, so a forged message carrying
+      // a real post's id can't suppress its repair (review F8).
+      try {
+        verifyPost(post);
+        seenOnWire.set(post.id, Date.now());
+      } catch {
+        // ignore
+      }
       return;
     }
-    if (!incomingOk(decoded.post)) return;
-    remember(decoded.post, payload);
+    const now = Date.now();
+    const bulk = !live || fromHistory(post);
+    if (!incomingOk(post, bulk, now)) return;
+    // Keys we've never seen share a budget; posts with more work behind them
+    // first draw from a lane of their own (review F7). Over budget, the post
+    // isn't stored yet: the next digest offers it again.
+    if (!bulk && !hasAuthor(post.publicKey)) {
+      const costly = post.powBits >= protocol.powPriority;
+      if (!(costly && priorityKeyBudget.take(now)) && !newKeyBudget.take(now)) return;
+    }
+    if (!bulk) noteArrival(post, now);
+    remember(post, payload);
     return;
   }
   if (!live) return;
@@ -316,6 +425,8 @@ async function sendRange(waku: LightNode) {
   const digest = makeDigest(summarize(postsIn(since, until)), since, until);
   lastRangeSendMs = now;
   historyFloor = since;
+  historyFrom = since;
+  historyTo = Math.max(historyTo, until);
   await publishBytes(waku, encodeRange(digest));
 }
 
@@ -375,6 +486,7 @@ async function queryStore(waku: LightNode) {
       archive = { state: "unreachable", messages: 0, posts: held.size, peer: "", error: "No logos.dev peer is connected." };
       return;
     }
+    storeImport = true;
     for (const peer of peers.slice(0, 4)) {
       const label = peer.id.toString().slice(-8);
       archive = { ...archive, state: "asking", peer: label };
@@ -409,6 +521,7 @@ async function queryStore(waku: LightNode) {
       error: error instanceof Error ? error.message : "The store query failed.",
     };
   } finally {
+    storeImport = false;
     querying = false;
     archiveAttempts += 1;
   }
@@ -517,6 +630,7 @@ export function restorePosts(saved: string[], nowMs = Date.now()): number {
       if (post.forum !== FORUM || !acceptTimestamp(post.timestampMs, nowMs) || held.has(post.id)) continue;
       held.set(post.id, post);
       wires.set(post.id, bytes);
+      knownAuthors.add(keyHex(post.publicKey));
       restored += 1;
     } catch {
       continue;
@@ -554,20 +668,68 @@ export async function getFeed(force = false): Promise<FeedResponse> {
   }
 }
 
-async function deliver(post: ForumerPost, bytes: Uint8Array): Promise<{ id: string; author: string }> {
+// Signed posts logos.dev hasn't taken yet. Delivery 0.4 can refuse a send up
+// front (not connected, rate limited); like Forumer 0.3.0 the post stays
+// pending and is retried with backoff while the app runs. Pending posts are in
+// the saved snapshot too, so after a restart peers' digests ask for them.
+type Pending = { post: ForumerPost; bytes: Uint8Array; tries: number; nextMs: number; firstMs: number };
+const outbox = new Map<string, Pending>();
+const RETRY_FIRST_MS = 5_000;
+const RETRY_MAX_MS = 5 * 60_000;
+const OUTBOX_GIVE_UP_MS = 24 * 60 * 60_000;
+let outboxTimer: ReturnType<typeof setInterval> | null = null;
+
+async function trySend(entry: Pending): Promise<boolean> {
+  try {
+    const waku = await node();
+    if (await publishBytes(waku, entry.bytes)) {
+      outbox.delete(entry.post.id);
+      seenOnWire.set(entry.post.id, Date.now());
+      noteContact();
+      return true;
+    }
+  } catch {
+    // fall through to backoff
+  }
+  entry.tries += 1;
+  entry.nextMs = Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (entry.tries - 1));
+  return false;
+}
+
+function runOutbox() {
+  const now = Date.now();
+  for (const entry of outbox.values()) {
+    if (now - entry.firstMs > OUTBOX_GIVE_UP_MS) {
+      outbox.delete(entry.post.id);
+      continue;
+    }
+    if (entry.nextMs <= now) void trySend(entry);
+  }
+}
+
+export function pendingIds(): string[] {
+  return [...outbox.keys()];
+}
+
+async function deliver(post: ForumerPost, bytes: Uint8Array): Promise<{ id: string; author: string; pending: boolean }> {
   const author = fingerprintOf(post);
   if (!personaAllowed(author, post.kind)) {
     throw new ForumerError("That persona has sent enough through this phone for an hour.", 429);
   }
-  const waku = await node();
   remember(post, bytes);
-  const sent = await publishBytes(waku, bytes);
-  if (!sent) throw new ForumerError("The message was signed, but logos.dev did not take it.", 502);
   notePersona(author, post.kind);
-  return { id: post.id, author: authorDisplay(post) };
+  const now = Date.now();
+  const entry: Pending = { post, bytes, tries: 0, nextMs: now, firstMs: now };
+  outbox.set(post.id, entry);
+  if (!outboxTimer) {
+    outboxTimer = setInterval(runOutbox, 5_000);
+    outboxTimer.unref?.();
+  }
+  const sent = await trySend(entry);
+  return { id: post.id, author: authorDisplay(post), pending: !sent };
 }
 
-export async function publishReply(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string }> {
+export async function publishReply(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string; pending: boolean }> {
   const bytes = base64ToBytes(wireBase64);
   const post = parseWire(bytes);
   if (post.kind !== "reply") throw new ForumerError("This page sends comments, not new topics.");
@@ -578,7 +740,7 @@ export async function publishReply(wireBase64: string, nowMs = Date.now()): Prom
   return deliver(post, bytes);
 }
 
-export async function publishTopic(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string }> {
+export async function publishTopic(wireBase64: string, nowMs = Date.now()): Promise<{ id: string; author: string; pending: boolean }> {
   const bytes = base64ToBytes(wireBase64);
   const post = parseWire(bytes);
   if (post.kind !== "post") throw new ForumerError("A topic needs a title.");

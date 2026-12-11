@@ -569,13 +569,13 @@
         home.addEventListener("click", () => { screen = "home"; openId = null; paint(); });
         crumb.append(home, el("span", "meta", "  /  " + ((topic.domains || [])[0] ? "#" + topic.domains[0] : "topic")));
         page.append(crumb, el("h1", "thread-title", topic.title || "Untitled"));
-        page.append(el("p", "meta", [topic.author || "", ago(topic.timestampMs), domainsText(topic.domains)].filter(Boolean).join(" · ")));
+        page.append(el("p", "meta", [topic.author || "", ago(topic.timestampMs), domainsText(topic.domains), pendingText(topic.id)].filter(Boolean).join(" · ")));
         if (topic.body) page.append(el("p", "body", topic.body));
         const tops = repliesFor(topic.id).filter((reply) => reply.parent === topic.id);
         page.append(el("p", "", tops.length === 0 ? "no replies yet" : tops.length === 1 ? "1 reply" : tops.length + " replies"), el("div", "rule"));
         for (const reply of tops) {
           const item = el("article", "reply");
-          item.append(el("p", "meta", (reply.author || "") + " · " + ago(reply.timestampMs)), el("p", "body", reply.body || ""));
+          item.append(el("p", "meta", [reply.author || "", ago(reply.timestampMs), pendingText(reply.id)].filter(Boolean).join(" · ")), el("p", "body", reply.body || ""));
           const answer = el("button", "ghost", parentId === reply.id ? "replying to this comment" : "reply");
           answer.type = "button";
           answer.addEventListener("click", () => { parentId = parentId === reply.id ? topic.id : reply.id; paint(); });
@@ -669,6 +669,10 @@
         document.body.append(scrim, form);
         titleInput.focus();
       }
+      // Signed posts logos.dev hasn't taken yet; the phone keeps retrying them.
+      function pendingText(id) {
+        return feed && Array.isArray(feed.pending) && feed.pending.includes(id) ? "sending…" : "";
+      }
       async function sendMessage(path, extra, button, error, done) {
         const current = profile();
         button.disabled = true;
@@ -676,7 +680,7 @@
         error.textContent = "";
         try {
           const data = await getJson(path, { method: "POST", body: JSON.stringify({ ...extra, seed: current.seed, disclosure: current.disclosure, alias: current.alias, showFingerprint: current.showFingerprint }) });
-          if (!data.id) throw new Error("logos.dev did not take that.");
+          if (!data.id) throw new Error("That was not signed.");
           if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
           done();
           load(true).catch(() => {});

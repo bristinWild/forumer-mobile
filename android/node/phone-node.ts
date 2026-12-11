@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { authorDisplay, bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
-import { getFeed, getRelayStatus, heldVersion, publishReply, publishTopic, restorePosts, snapshotPosts, startForumSync } from "@/lib/forumer/network";
+import { getFeed, getRelayStatus, hasAuthor, heldVersion, pendingIds, publishReply, publishTopic, restorePosts, snapshotPosts, startForumSync } from "@/lib/forumer/network";
+import { protocolConstants } from "@/lib/forumer/codec";
 
 try {
   setServers(["8.8.8.8", "1.1.1.1"]);
@@ -135,7 +136,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/feed") {
-    send(response, 200, await getFeed(url.searchParams.get("force") === "1"));
+    send(response, 200, { ...(await getFeed(url.searchParams.get("force") === "1")), pending: pendingIds() });
     return;
   }
   if (request.method === "POST" && url.pathname === "/api/who") {
@@ -175,6 +176,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     const alias = typeof parsed.alias === "string" ? parsed.alias : "";
     const showFingerprint = disclosure === "persona" ? true : disclosure === "alias" ? parsed.showFingerprint !== false : false;
     const seed = fromHex(parsed.seed);
+    // A key's first post is mined a little harder so peers take it in the
+    // lane they keep for costlier new keys (Forumer 0.2.4). Anonymous posts
+    // use a one-time key and already carry more work.
+    const powBits =
+      disclosure === "anonymous" || hasAuthor(publicKeyFromSeed(seed))
+        ? undefined
+        : Math.max(protocolConstants().powPersona, protocolConstants().powPriority);
     if (url.pathname === "/api/topic") {
       if (typeof parsed.title !== "string") throw new ForumerError("A topic needs a title.");
       const domains = typeof parsed.domains === "string" ? parsed.domains.split(",") : [];
@@ -187,6 +195,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         disclosure,
         alias,
         showFingerprint,
+        powBits,
         yieldEvery: 4_000,
       });
       send(response, 200, await publishTopic(bytesToBase64(signed.wire)));
@@ -204,6 +213,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       disclosure,
       alias,
       showFingerprint,
+      powBits,
       yieldEvery: 4_000,
     });
     send(response, 200, await publishReply(bytesToBase64(signed.wire)));

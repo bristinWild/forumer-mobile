@@ -112,6 +112,16 @@ export type ProtocolConstants = {
   floodWindowMs: number;
   maxTopics: number;
   maxReplies: number;
+  dayMs: number;
+  maxTopicsPerArrival: number;
+  maxRepliesPerArrival: number;
+  maxTopicsPerDay: number;
+  maxRepliesPerDay: number;
+  newKeyPerMinute: number;
+  newKeyBurst: number;
+  powPriority: number;
+  priorityPerMinute: number;
+  priorityBurst: number;
   powPersona: number;
   powAnonymous: number;
   maxBodyBytes: number;
