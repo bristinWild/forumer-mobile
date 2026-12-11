@@ -54,6 +54,8 @@ public class MainActivity extends ComponentActivity {
     private TextView status;
     private ScrollView statusScroll;
     private WebView forumView;
+    // A Forumer link that opened the app before the page was ready.
+    private String waitingLink;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,7 +71,38 @@ public class MainActivity extends ComponentActivity {
         ViewCompat.requestApplyInsets(root);
         status = findViewById(R.id.status);
         statusScroll = findViewById(R.id.status_scroll);
+        // Starts locked: the lock screen is the first thing the page shows.
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        waitingLink = forumerLink(getIntent());
         new Thread(this::boot, "forumer-boot").start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String link = forumerLink(intent);
+        if (link == null) return;
+        if (forumView != null) handLink(forumView, link);
+        else waitingLink = link;
+    }
+
+    // The same links as Forumer on a desktop (src/qml/links.js): a thread, a
+    // domain, or a private forum's invite. The page checks the payload; an
+    // invite is never joined without asking.
+    private static String forumerLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        Uri data = intent.getData();
+        if (data == null) return null;
+        String text = data.toString();
+        if (text.length() > 2048 || !text.startsWith("basecamp://intent/forumer.open?")) return null;
+        return text;
+    }
+
+    private static void handLink(WebView web, String link) {
+        web.evaluateJavascript(
+                "window.forumerOpenLink&&window.forumerOpenLink(" + JSONObject.quote(link) + ")",
+                null
+        );
     }
 
     private void boot() {
@@ -112,7 +145,7 @@ public class MainActivity extends ComponentActivity {
             }
             showStatus(waitingMessage(readText(log)));
         } catch (Throwable error) {
-            showStatus("This phone could not prepare Logos Forumer.\n\n" + error);
+            showStatus("This phone could not prepare Forumer.\n\n" + error);
         }
     }
 
@@ -124,7 +157,7 @@ public class MainActivity extends ComponentActivity {
             try {
                 web = new WebView(this);
             } catch (Throwable error) {
-                showStatus("Enable Android System WebView, then open Logos Forumer again.\n\n" + error);
+                showStatus("Enable Android System WebView, then open Forumer again.\n\n" + error);
                 return;
             }
             WebSettings settings = web.getSettings();
@@ -134,8 +167,16 @@ public class MainActivity extends ComponentActivity {
             settings.setAllowContentAccess(false);
             settings.setGeolocationEnabled(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-            web.addJavascriptInterface(new LocalApi(token, web), "ForumerMobile");
+            web.addJavascriptInterface(new LocalApi(token, web, this), "ForumerMobile");
             web.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    if (waitingLink != null && isForumPage(Uri.parse(url))) {
+                        handLink(view, waitingLink);
+                        waitingLink = null;
+                    }
+                }
+
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     return !isForumPage(request.getUrl());

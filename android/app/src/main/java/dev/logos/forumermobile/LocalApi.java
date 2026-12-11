@@ -1,5 +1,13 @@
 package dev.logos.forumermobile;
 
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.os.Build;
+import android.os.PersistableBundle;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -17,11 +25,46 @@ import java.util.concurrent.Executors;
 public final class LocalApi {
     private final String token;
     private final WebView web;
+    private final Activity activity;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
-    LocalApi(String token, WebView web) {
+    LocalApi(String token, WebView web, Activity activity) {
         this.token = token;
         this.web = web;
+        this.activity = activity;
+    }
+
+    // Invite links are a private forum's key. Android 13+ shows copied text in
+    // a preview unless it is marked sensitive; Qt's and the WebView's clipboard
+    // can't mark it, so the page copies through here.
+    @JavascriptInterface
+    public void copy(String text, boolean sensitive) {
+        if (text == null || text.length() > 4096) return;
+        activity.runOnUiThread(() -> {
+            ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) return;
+            ClipData clip = ClipData.newPlainText("Forumer", text);
+            if (sensitive) {
+                PersistableBundle extras = new PersistableBundle();
+                if (Build.VERSION.SDK_INT >= 33) {
+                    extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                } else {
+                    extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                }
+                clip.getDescription().setExtras(extras);
+            }
+            clipboard.setPrimaryClip(clip);
+        });
+    }
+
+    // The lock screen and the recovery phrase stay out of screenshots and the
+    // recent-apps preview.
+    @JavascriptInterface
+    public void secureScreen(boolean on) {
+        activity.runOnUiThread(() -> {
+            if (on) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        });
     }
 
     @JavascriptInterface

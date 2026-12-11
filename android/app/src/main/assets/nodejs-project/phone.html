@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="forumer-token" content="__FORUMER_TOKEN__" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
-    <title>Logos Forumer</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Forumer</title>
     <link rel="icon" href="/logo.png" />
     <style>
       @font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
@@ -145,22 +145,37 @@
         .page { padding-top: 20px; }
         .shell { min-height: 0; }
         .sheet { left: 0; right: 0; top: 0; bottom: 0; transform: none; width: auto; max-height: none; border-radius: 0; border: 0; margin: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
-      }
+      }      /* Post text can be selected and copied (Forumer 0.2.6), e.g. a Storage CID. */
+      .body, .thread-title, .selectable { -webkit-user-select: text; user-select: text; }
+      .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; }
+      .media figure { margin: 0; background: var(--raised); border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; min-height: 96px; display: flex; flex-direction: column; }
+      .media img { width: 100%; height: auto; display: block; }
+      .media figcaption { padding: 8px; font-family: "Share Tech Mono", monospace; font-size: 11px; color: var(--text3); }
+      .media .play { flex: 1; display: grid; place-items: center; font-size: 28px; color: var(--text2); min-height: 72px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .small { min-height: 32px; padding: 0 8px; font-size: 13px; }
+      .muted-note { color: var(--text3); font-size: 13px; margin: 8px 0; }
+      .phrase { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+      .phrase span { background: var(--field); border: 1px solid var(--border-strong); border-radius: 3px; padding: 6px 8px; font-family: "Share Tech Mono", monospace; font-size: 13px; }
+      .phrase span i { color: var(--text3); font-style: normal; margin-right: 6px; }
+      .notice { background: var(--raised); border: 1px solid var(--border-strong); border-radius: 4px; padding: 12px; margin: 0 0 16px; color: var(--text2); }
+      select { width: 100%; background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 10px 12px; color: inherit; font: inherit; }
+      .lock-form label input[type="checkbox"] { margin-right: 8px; }
     </style>
   </head>
   <body class="locked">
     <header class="topbar">
       <button class="menu" id="menu" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
-      <button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong></button>
+      <button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong id="topbar-title">Forumer</strong></button>
     </header>
     <div class="shell">
       <aside id="sidebar">
-        <div class="word"><button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Logos Forumer</strong></button><span class="ver">v0.16.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
-        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search" aria-label="Search posts, domains and people" /></label>
+        <div class="word"><button class="brand" type="button" data-home aria-label="Home, all posts"><img class="logo" src="/logo.png" alt="" /><strong>Forumer</strong></button><span class="ver">v0.17.0</span><button class="close-drawer" id="close-drawer" type="button" aria-label="Close menu">×</button></div>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search, or paste a link" aria-label="Search posts, domains and people, or paste a Forumer link" /></label>
         <div class="conn"><span class="dot" id="dot"></span><span id="conn">starting…</span></div>
         <nav id="nav"></nav>
         <div class="account">
-          <button class="persona" id="persona" type="button" aria-label="Persona settings">
+          <button class="persona" id="persona" type="button" aria-label="Posting identity">
             <div class="avatar" id="avatar">?</div>
             <div class="who"><b id="my-label">persona</b><span id="my-persona"></span></div>
           </button>
@@ -171,67 +186,77 @@
     </div>
     <div class="drawer-scrim" id="drawer-scrim"></div>
     <div id="login">
-      <form class="card" id="login-form">
+      <form class="card lock-form" id="login-form" autocomplete="off">
         <div>
           <h1>forumer</h1>
-          <p class="sub">a private forum with no accounts on any server. your identity lives only on this device, locked with your password.</p>
+          <p class="sub">a private forum with no accounts on any server. your account lives only on this device, locked with your password, and its 24-word recovery phrase brings it back here or in Forumer on a desktop.</p>
         </div>
+        <p class="notice" id="login-old" hidden>this version uses Forumer accounts with a 24-word recovery phrase, the same as Forumer on a desktop. the key earlier versions kept on this phone is no longer used: create an account, or restore one from its phrase.</p>
         <div data-login-mode="unlock" hidden>
           <h2>unlock</h2>
-          <p class="sub" id="login-label"></p>
+          <label for="login-account">account</label>
+          <select id="login-account"></select>
           <label for="login-password">password</label>
           <input id="login-password" type="password" autocomplete="current-password" placeholder="password" />
           <button class="primary" type="submit" id="login-unlock">unlock</button>
           <div class="links">
-            <button type="button" data-login-goto="restore">forgot password? restore</button>
+            <button type="button" data-login-goto="restore">forgot the password? restore from the phrase</button>
             <button type="button" data-login-goto="create">new account</button>
           </div>
         </div>
         <div data-login-mode="create">
-          <h2>create an identity</h2>
-          <p class="sub">others only ever see the personas it makes - never the identity itself.</p>
+          <h2>create an account</h2>
+          <p class="sub">others only ever see the personas it makes, never the account itself.</p>
           <label for="login-name">account name</label>
-          <input id="login-name" type="text" autocomplete="nickname" placeholder="e.g. seminar" />
+          <input id="login-name" type="text" autocomplete="off" placeholder="e.g. Main" maxlength="64" />
           <p class="meta">only you see it</p>
           <label for="login-create-pw">password</label>
           <input id="login-create-pw" type="password" autocomplete="new-password" placeholder="password" />
           <p class="meta">8+ characters</p>
           <label for="login-create-pw2">repeat password</label>
           <input id="login-create-pw2" type="password" autocomplete="new-password" placeholder="repeat password" />
-          <p class="meta">there is no password reset. if you forget it, only your recovery key can bring this identity back.</p>
-          <button class="primary" type="submit" id="login-create">create identity</button>
+          <p class="meta">there is no password reset. if you forget it, only the recovery phrase brings the account back.</p>
+          <button class="primary" type="submit" id="login-create">create account</button>
           <div class="links">
             <button type="button" data-login-goto="restore">restore from a phrase instead</button>
             <button type="button" data-login-goto="unlock" id="login-back-unlock">back to unlock</button>
           </div>
         </div>
         <div data-login-mode="restore" hidden>
-          <h2>restore from recovery phrase</h2>
-          <label for="login-phrase">recovery key</label>
-          <input id="login-phrase" type="text" autocomplete="off" spellcheck="false" placeholder="64 hex characters" />
-          <p class="meta">the key backup shows on this phone. it stays on this device.</p>
+          <h2>restore from the recovery phrase</h2>
+          <label for="login-phrase">recovery phrase</label>
+          <textarea id="login-phrase" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="the 24 words, separated by spaces"></textarea>
+          <p class="meta">the phrase from this phone or from Forumer on a desktop: both make the same account.</p>
           <label for="login-restore-name">account name</label>
-          <input id="login-restore-name" type="text" autocomplete="nickname" placeholder="optional" />
+          <input id="login-restore-name" type="text" autocomplete="off" placeholder="optional" maxlength="64" />
           <label for="login-restore-pw">new password</label>
           <input id="login-restore-pw" type="password" autocomplete="new-password" placeholder="password" />
           <p class="meta">8+ characters</p>
           <label for="login-restore-pw2">repeat password</label>
           <input id="login-restore-pw2" type="password" autocomplete="new-password" placeholder="repeat password" />
-          <button class="primary" type="submit" id="login-restore">restore identity</button>
+          <button class="primary" type="submit" id="login-restore">restore account</button>
           <div class="links">
-            <button type="button" data-login-goto="create">create a new identity instead</button>
+            <button type="button" data-login-goto="create">create a new account instead</button>
             <button type="button" data-login-goto="unlock" id="login-restore-back">back to unlock</button>
           </div>
+        </div>
+        <div data-login-mode="phrase" hidden>
+          <h2>your recovery phrase</h2>
+          <p class="sub">write these 24 words down, in order, and keep them somewhere safe. they are the only way back into this account if you forget the password or lose the phone. anyone who has them can post as you. this is the only time Forumer shows them.</p>
+          <div class="phrase" id="login-phrase-words"></div>
+          <label><input type="checkbox" id="login-phrase-saved" />I wrote the phrase down</label>
+          <button class="primary" type="button" id="login-phrase-done" disabled>continue</button>
         </div>
         <p class="error" id="login-error" role="alert"></p>
       </form>
     </div>
     <script>
-      const KEY = "forumer-persona-v1";
-      const VAULT_KEY = "forumer-login-v1";
-      const VAULT_ITER = 100000;
-      const FOLLOW_KEY = "forumer-followed-v1";
+      // The page holds nothing secret. The account lives in the engine behind
+      // the phone's local server: posts are signed there, private forums are
+      // sealed and opened there, and only public things come back here.
+      const OLD_KEYS = ["forumer-persona-v1", "forumer-login-v1", "forumer-followed-v1"];
       const THEME_KEY = "forumer-theme";
+      const PUBLIC = "public";
       const SUGGESTED = ["logosdevs", "lambdabuilders", "testnet-help", "privacy", "tech"];
       const page = document.querySelector("#page");
       const sidebar = document.querySelector("#sidebar");
@@ -243,137 +268,27 @@
       const drawerScrim = document.querySelector("#drawer-scrim");
       function openDrawer() { sidebar.classList.add("open"); drawerScrim.classList.add("open"); }
       function closeDrawer() { sidebar.classList.remove("open"); drawerScrim.classList.remove("open"); }
+      let me = null;
       let feed = null;
+      let relay = null;
+      let forum = PUBLIC;
       let screen = "home";
       let openId = null;
       let parentId = null;
       let domain = "";
       let query = "";
       let composer = false;
-      let me = { author: "persona", persona: "" };
-      let copied = "";
+      let sheet = null;
       let historyReady = false;
       let restoring = false;
+      let mutes = new Set();
+      const previewUrls = new Map();
+      const previewAsked = new Map();
 
       document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
       document.querySelector("#theme").textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
 
-      function hex(bytes) { return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""); }
-      function profile() {
-        const saved = localStorage.getItem(KEY);
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved);
-            if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) {
-              if (parsed.disclosure !== "alias" && parsed.disclosure !== "anonymous") parsed.disclosure = "persona";
-              if (typeof parsed.alias !== "string") parsed.alias = "";
-              if (typeof parsed.showFingerprint !== "boolean") parsed.showFingerprint = true;
-              return parsed;
-            }
-          } catch {}
-        }
-        const seed = new Uint8Array(32);
-        crypto.getRandomValues(seed);
-        const next = { seed: hex(seed), disclosure: "persona", alias: "", showFingerprint: true };
-        localStorage.setItem(KEY, JSON.stringify(next));
-        return next;
-      }
-      let openKey = null;
-      let vaultMeta = null;
-      function bytesToB64(bytes) {
-        let text = "";
-        for (const b of bytes) text += String.fromCharCode(b);
-        return btoa(text);
-      }
-      function b64ToBytes(text) {
-        const raw = atob(text);
-        const out = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-        return out;
-      }
-      function savedProfile() {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(KEY) || "");
-          if (parsed && /^[0-9a-f]{64}$/.test(parsed.seed)) {
-            if (parsed.disclosure !== "alias" && parsed.disclosure !== "anonymous") parsed.disclosure = "persona";
-            if (typeof parsed.alias !== "string") parsed.alias = "";
-            if (typeof parsed.showFingerprint !== "boolean") parsed.showFingerprint = true;
-            return parsed;
-          }
-        } catch {}
-        return null;
-      }
-      function freshProfile() {
-        const seed = new Uint8Array(32);
-        crypto.getRandomValues(seed);
-        return { seed: hex(seed), disclosure: "persona", alias: "", showFingerprint: true };
-      }
-      async function deriveKey(password, salt, iterations) {
-        const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-        return crypto.subtle.deriveKey(
-          { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
-          base,
-          { name: "AES-GCM", length: 256 },
-          false,
-          ["encrypt", "decrypt"],
-        );
-      }
-      async function writeVault(profileObj, key, meta) {
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = new Uint8Array(await crypto.subtle.encrypt(
-          { name: "AES-GCM", iv },
-          key,
-          new TextEncoder().encode(JSON.stringify(profileObj)),
-        ));
-        localStorage.setItem(VAULT_KEY, JSON.stringify({
-          v: 1,
-          kdf: "pbkdf2-sha256",
-          iter: meta.iter,
-          salt: bytesToB64(meta.salt),
-          iv: bytesToB64(iv),
-          ct: bytesToB64(ct),
-          label: meta.label,
-        }));
-        localStorage.setItem(KEY, JSON.stringify(profileObj));
-        openKey = key;
-        vaultMeta = meta;
-      }
-      async function openVault(password) {
-        const raw = localStorage.getItem(VAULT_KEY);
-        if (!raw) throw new Error("this account's files are missing");
-        let vault;
-        try { vault = JSON.parse(raw); } catch { throw new Error("the identity file is damaged or not a Forumer vault"); }
-        if (!vault || vault.v !== 1 || vault.kdf !== "pbkdf2-sha256") throw new Error("the identity file was created by a newer Forumer");
-        try {
-          const salt = b64ToBytes(vault.salt);
-          const key = await deriveKey(password, salt, vault.iter || VAULT_ITER);
-          const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(vault.iv) }, key, b64ToBytes(vault.ct));
-          const profileObj = JSON.parse(new TextDecoder().decode(plain));
-          if (!profileObj || !/^[0-9a-f]{64}$/.test(profileObj.seed)) throw new Error("the identity file is damaged or not a Forumer vault");
-          await writeVault(profileObj, key, { salt, iter: vault.iter || VAULT_ITER, label: vault.label || "Main" });
-          return profileObj;
-        } catch (error) {
-          if (error instanceof Error && /identity file|account's files/.test(error.message)) throw error;
-          throw new Error("wrong password");
-        }
-      }
-      function passwordProblem(password, again) {
-        if (again !== undefined && password !== again) return "the passwords don't match";
-        if (password.length < 8) return "the password must be at least 8 characters";
-        return "";
-      }
-      function save(next) {
-        localStorage.setItem(KEY, JSON.stringify(next));
-        identify();
-        if (openKey && vaultMeta) writeVault(next, openKey, vaultMeta).catch(() => {});
-      }
-      function followed() {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(FOLLOW_KEY) || "[]");
-          return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
-        } catch { return []; }
-      }
-      function setFollowed(list) { localStorage.setItem(FOLLOW_KEY, JSON.stringify(list)); }
+      // ── Talking to the phone ──────────────────────────────────────────────
       let bridgeSeq = 0;
       const bridgeWaiting = new Map();
       window.__forumerDone = (id, raw) => {
@@ -402,9 +317,32 @@
       async function getJson(url, options) {
         const response = await api(url, options);
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "The phone could not finish that.");
+        if (!response.ok) {
+          const error = new Error(data.error || "The phone could not finish that.");
+          error.status = response.status;
+          throw error;
+        }
         return data;
       }
+      function post(url, body) {
+        return getJson(url, { method: "POST", body: JSON.stringify(body || {}) });
+      }
+      // Copies through the app, which marks invite links and recovery phrases
+      // sensitive so Android 13+ doesn't show them in its clipboard preview.
+      function copyText(text, sensitive) {
+        if (window.ForumerMobile && typeof ForumerMobile.copy === "function") {
+          ForumerMobile.copy(text, !!sensitive);
+          return Promise.resolve();
+        }
+        return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
+      }
+      // Keeps the recovery phrase and the lock screen out of screenshots and
+      // the recent-apps preview.
+      function secureScreen(on) {
+        if (window.ForumerMobile && typeof ForumerMobile.secureScreen === "function") ForumerMobile.secureScreen(!!on);
+      }
+
+      // ── Small helpers ─────────────────────────────────────────────────────
       function ago(ms) {
         const s = Math.max(0, (Date.now() - ms) / 1000);
         if (!ms) return "";
@@ -414,9 +352,36 @@
         if (s < 7 * 86400) return Math.floor(s / 86400) + "d";
         return new Date(ms).toLocaleDateString(undefined, { day: "2-digit", month: "short" });
       }
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+      }
+      function button(text, className, onClick) {
+        const node = el("button", className || "ghost", text);
+        node.type = "button";
+        node.addEventListener("click", onClick);
+        return node;
+      }
+      function chip(text, selected, onClick) {
+        return button(text, "chip" + (selected ? " selected" : ""), onClick);
+      }
+      function size(bytes) {
+        if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
+        if (bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+        return bytes + " B";
+      }
+      function forumName(id) {
+        if (id === PUBLIC) return "public";
+        const found = me && (me.forums || []).find((f) => f.id === id);
+        return found ? found.name : "private forum";
+      }
+      function isMuted(item) { return !!(item.persona && mutes.has(item.persona) && !item.mine); }
       function repliesFor(id) { return ((feed && feed.replies) || []).filter((reply) => reply.root === id); }
       function domainsText(domains) { return (domains || []).length ? "#" + domains.join(" #") : ""; }
       function matches(topic) {
+        if (isMuted(topic)) return false;
         if (domain && !(topic.domains || []).includes(domain)) return false;
         const text = query.trim().toLowerCase().replace(/^#/, "");
         if (!text) return true;
@@ -428,75 +393,169 @@
         for (const topic of (feed && feed.topics) || []) for (const name of topic.domains || []) if (!seen.includes(name)) seen.push(name);
         return seen;
       }
-      function el(tag, className, text) {
-        const node = document.createElement(tag);
-        if (className) node.className = className;
-        if (text != null) node.textContent = text;
-        return node;
+      function followed() { return (me && me.followed) || []; }
+      function pendingText(id) {
+        return feed && Array.isArray(feed.pending) && feed.pending.includes(id) ? "sending…" : "";
       }
-      function mineTopics() {
-        const persona = me.persona;
-        if (!persona) return [];
-        return ((feed && feed.topics) || []).filter((topic) => (topic.author || "").includes(persona));
+      function disclosureLabel(d) {
+        if (d === "alias") return me && me.alias ? me.alias : "alias";
+        if (d === "anonymous") return "anonymous";
+        return "persona";
       }
+
+      // ── Links (src/qml/links.js in Forumer) ───────────────────────────────
+      const LINK_PREFIX = "basecamp://intent/forumer.open?p=";
+      const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      function b64urlEncode(s) {
+        let out = "";
+        for (let i = 0; i < s.length; i += 3) {
+          const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
+          const n = (a << 16) | ((b || 0) << 8) | (c || 0);
+          out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+          if (i + 1 < s.length) out += B64[(n >> 6) & 63];
+          if (i + 2 < s.length) out += B64[n & 63];
+        }
+        return out;
+      }
+      function b64urlDecode(s) {
+        s = s.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+        let out = "", bits = 0, value = 0;
+        for (const ch of s) {
+          const v = B64.indexOf(ch);
+          if (v < 0) return null;
+          value = (value << 6) | v;
+          bits += 6;
+          if (bits >= 8) { bits -= 8; out += String.fromCharCode((value >> bits) & 255); }
+        }
+        return out;
+      }
+      function normalizeDomain(raw) {
+        if (typeof raw !== "string") return "";
+        let clean = "", dash = false;
+        for (const ch of raw) {
+          if (" \t\n-_".includes(ch)) dash = clean.length > 0;
+          else if (/[A-Za-z0-9]/.test(ch)) { if (dash) clean += "-"; dash = false; clean += ch.toLowerCase(); }
+        }
+        return clean.length >= 2 && clean.length <= 32 ? clean : "";
+      }
+      function linkParams(p) {
+        if (!p || typeof p !== "object") return null;
+        if (typeof p.invite === "string" && /^[A-Za-z0-9_-]{43}$/.test(p.invite)) {
+          let name = typeof p.name === "string" ? p.name.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim() : "";
+          if (name.length > 64) name = name.substring(0, 64).trim();
+          return { kind: "invite", key: p.invite, name: name || "Private forum" };
+        }
+        if (typeof p.topic === "string" && /^[0-9a-f]{32}$/.test(p.topic)) return { kind: "topic", topic: p.topic };
+        const d = normalizeDomain(p.domain);
+        return d ? { kind: "domain", domain: d } : null;
+      }
+      function parseLink(text) {
+        if (typeof text !== "string") return null;
+        const t = text.trim();
+        if (t.length > 2048) return null;
+        if (/^[0-9a-f]{32}$/.test(t)) return { kind: "topic", topic: t };
+        const at = t.indexOf("forumer.open?");
+        if (t.indexOf("basecamp://intent/") !== 0 || at < 0) return null;
+        for (const part of t.substring(at + 13).split("#")[0].split("&")) {
+          if (!part.startsWith("p=")) continue;
+          let raw = part.substring(2);
+          try { raw = decodeURIComponent(raw); } catch { return null; }
+          const json = b64urlDecode(raw);
+          if (json === null) return null;
+          try { return linkParams(JSON.parse(json)); } catch { return null; }
+        }
+        return null;
+      }
+      function topicLink(topic) {
+        return LINK_PREFIX + b64urlEncode(JSON.stringify({ topic: topic.id, day: Math.floor(topic.timestampMs / 86400000) }));
+      }
+      // A link pasted into search, or opened from another app.
+      function openLink(link) {
+        if (!link) return false;
+        if (link.kind === "invite") { sheet = { kind: "join", key: link.key, name: link.name }; paint.last = ""; paint(); return true; }
+        if (link.kind === "domain") { forum = PUBLIC; screen = "home"; domain = link.domain; query = ""; search.value = ""; paint(); return true; }
+        if (link.kind === "topic") {
+          const found = ((feed && feed.topics) || []).find((t) => t.id === link.topic);
+          query = ""; search.value = "";
+          if (found) { openId = found.id; parentId = found.id; screen = "thread"; }
+          else { screen = "home"; toast("that topic isn't on this phone yet. it shows up once a peer sends it."); }
+          paint();
+          return true;
+        }
+        return false;
+      }
+      window.forumerOpenLink = function (text) {
+        if (!me) { pendingLink = text; return; }
+        openLink(parseLink(text));
+      };
+      let pendingLink = null;
+      let toastText = "";
+      function toast(text) { toastText = text; paint.last = ""; paint(); setTimeout(() => { if (toastText === text) { toastText = ""; paint.last = ""; paint(); } }, 6000); }
+
+      // ── Chrome ────────────────────────────────────────────────────────────
       function connectionText() {
         const archive = feed && feed.archive;
         const topics = (feed && feed.topics) || [];
         if (feed && feed.error) return feed.error;
         if (!feed) return "starting…";
+        if (relay && relay.state === "down" && topics.length === 0) return relay.detail || "connecting to logos.dev…";
         if (topics.length === 0 && archive && archive.error) return archive.error;
-        return "connected";
+        return relay && relay.state === "limited" ? relay.detail : "connected";
       }
       function paintChrome() {
         conn.textContent = connectionText();
-        dot.className = feed && !feed.error && (feed.topics || []).length >= 0 && feed.status !== "unreachable" ? "dot live" : "dot";
-        if (feed && feed.error) dot.className = "dot";
-        const signing = profile();
-        const label = signing.disclosure === "alias" && signing.alias ? signing.alias : signing.disclosure === "anonymous" ? "Anonymous" : "persona";
-        document.querySelector("#my-label").textContent = label;
-        document.querySelector("#my-persona").textContent = me.persona || "";
-        document.querySelector("#avatar").textContent = label.charAt(0).toUpperCase();
+        dot.className = feed && !feed.error && feed.status !== "unreachable" && (!relay || relay.state !== "down") ? "dot live" : "dot";
+        const d = me ? me.disclosure : "persona";
+        document.querySelector("#my-label").textContent = me ? me.label + " · " + disclosureLabel(d) : "";
+        document.querySelector("#my-persona").textContent = me ? me.persona : "";
+        document.querySelector("#avatar").textContent = me ? (me.label || "?").charAt(0).toUpperCase() : "?";
+        document.querySelector("#topbar-title").textContent = forum === PUBLIC ? "Forumer" : forumName(forum);
         nav.innerHTML = "";
-        const items = [["home", "home"], ["replies", "replies"], ["missed", "missed"], ["mine", "my posts"], ["chats", "chats"]];
-        for (const [id, text] of items) nav.append(navButton(text, id, screen === id || (id === "home" && screen === "thread")));
-        const followLabel = el("div", "nav-label", "followed domains");
-        nav.append(followLabel);
+        nav.append(el("div", "nav-label", "forums"));
+        nav.append(navButton("public", "forum:" + PUBLIC, forum === PUBLIC && (screen === "home" || screen === "thread")));
+        for (const f of (me && me.forums) || []) nav.append(navButton("🔒 " + f.name, "forum:" + f.id, forum === f.id && (screen === "home" || screen === "thread")));
+        nav.append(navButton("+ new private forum", "sheet:newForum", false));
+        nav.append(navButton("+ join with a link", "sheet:join", false));
+        nav.append(el("div", "nav-label", "in " + forumName(forum)));
+        for (const [id, text] of [["replies", "replies to you"], ["mine", "my posts"], ["missed", "waiting to send"]]) nav.append(navButton(text, id, screen === id));
+        nav.append(el("div", "nav-label", "followed domains"));
         const watch = followed();
         if (!watch.length) nav.append(el("p", "hint", "follow a #domain from home to keep it here."));
-        for (const name of watch) {
-          const button = navButton("#" + name, "domain:" + name, screen === "home" && domain === name);
-          button.querySelector("span") && (button.style.fontFamily = '"Share Tech Mono", monospace');
-          nav.append(button);
-        }
+        for (const name of watch) nav.append(navButton("#" + name, "domain:" + name, screen === "home" && domain === name));
         nav.append(el("div", "nav-label", "you"));
-        for (const [id, text] of [["profile", "profile & personas"], ["settings", "settings"], ["backup", "backup & restore"]]) {
-          nav.append(navButton(text, id, screen === id));
-        }
+        for (const [id, text] of [["profile", "posting identity"], ["settings", "account & settings"]]) nav.append(navButton(text, id, screen === id));
       }
       function navButton(text, id, active) {
-        const button = el("button", "nav" + (active ? " active" : ""), text);
-        button.type = "button";
-        button.addEventListener("click", () => {
-          if (id.startsWith("domain:")) { domain = id.slice(7); screen = "home"; }
+        const node = el("button", "nav" + (active ? " active" : ""), text);
+        node.type = "button";
+        node.addEventListener("click", () => {
+          if (id.startsWith("domain:")) { forum = PUBLIC; domain = id.slice(7); screen = "home"; }
+          else if (id.startsWith("forum:")) { const next = id.slice(6); if (next !== forum) { forum = next; feed = null; domain = ""; load(true).catch(() => {}); } screen = "home"; openId = null; }
+          else if (id.startsWith("sheet:")) { sheet = { kind: id.slice(6) }; }
           else { screen = id; if (id === "home") openId = null; }
           composer = false;
+          screenError = "";
           closeDrawer();
+          paint.last = "";
           paint();
         });
-        return button;
+        return node;
       }
+
+      // ── Lists ─────────────────────────────────────────────────────────────
       function topicButton(topic) {
-        const button = el("button", "topic");
-        button.type = "button";
-        button.append(el("h2", "", topic.title || "Untitled"));
+        const node = el("button", "topic");
+        node.type = "button";
+        node.append(el("h2", "", topic.title || "Untitled"));
         const excerpt = (topic.body || "").replace(/\s+/g, " ").trim();
-        if (excerpt) button.append(el("p", "", excerpt));
-        const n = repliesFor(topic.id).length;
-        const parts = [topic.author || "", n === 0 ? "no replies yet" : n === 1 ? "1 reply" : n + " replies", ago(topic.timestampMs)];
+        if (excerpt) node.append(el("p", "", excerpt));
+        const n = repliesFor(topic.id).filter((r) => !isMuted(r)).length;
+        const files = (topic.media || []).length;
+        const parts = [topic.author || "", n === 0 ? "no replies yet" : n === 1 ? "1 reply" : n + " replies", files ? files + (files === 1 ? " file" : " files") : "", ago(topic.timestampMs), pendingText(topic.id)];
         if ((topic.domains || []).length) parts.push(domainsText(topic.domains));
-        button.append(el("div", "meta", parts.filter(Boolean).join(" · ")));
-        button.addEventListener("click", () => { openId = topic.id; parentId = topic.id; screen = "thread"; composer = false; paint(); });
-        return button;
+        node.append(el("div", "meta", parts.filter(Boolean).join(" · ")));
+        node.addEventListener("click", () => { openId = topic.id; parentId = topic.id; screen = "thread"; composer = false; paint(); });
+        return node;
       }
       function column(title, caption, items, emptyText) {
         const wrap = el("section");
@@ -507,26 +566,25 @@
         for (const topic of items) wrap.append(topicButton(topic));
         return wrap;
       }
-      function chip(text, selected, onClick) {
-        const button = el("button", "chip" + (selected ? " selected" : ""), text);
-        button.type = "button";
-        button.addEventListener("click", onClick);
-        return button;
-      }
       function paintHome() {
         const head = el("div", "head");
         const titles = el("div");
-        titles.append(el("h1", "", "home"), el("p", "sub", "the public forum. sign as a persona, an alias, or no one at all."));
-        const newer = el("button", "primary", "new topic");
-        newer.type = "button";
-        newer.addEventListener("click", () => { composer = true; paint(); });
-        head.append(titles, newer);
+        if (forum === PUBLIC) titles.append(el("h1", "", "home"), el("p", "sub", "the public forum. sign as a persona, an alias, or no one at all."));
+        else titles.append(el("h1", "", forumName(forum)), el("p", "sub", "a private forum: only people with its invite link can read or post here. everything on the network is sealed with its key."));
+        head.append(titles, button("new topic", "primary", () => { composer = true; paint(); }));
+        page.append(head);
+        if (forum !== PUBLIC) {
+          const row = el("div", "row");
+          row.append(button("share invite link", "ghost small", () => { sheet = { kind: "invite", id: forum }; paint.last = ""; paint(); }));
+          row.append(button("leave", "ghost small", () => { sheet = { kind: "leave", id: forum }; paint.last = ""; paint(); }));
+          page.append(row);
+        }
         const chips = el("div", "chips");
         chips.append(chip("all", !domain, () => { domain = ""; paint(); }));
         const names = knownDomains().slice(0, 12);
-        for (const name of SUGGESTED) if (!names.includes(name)) names.push(name);
+        if (forum === PUBLIC) for (const name of SUGGESTED) if (!names.includes(name)) names.push(name);
         for (const name of names) chips.append(chip("#" + name, domain === name, () => { domain = domain === name ? "" : name; paint(); }));
-        page.append(head, chips);
+        page.append(chips);
         if (domain || query.trim()) {
           const row = el("div", "filter");
           const parts = [];
@@ -535,20 +593,12 @@
           row.append(el("span", "", "showing " + parts.join(" matching ")));
           if (domain) {
             const on = followed().includes(domain);
-            const follow = el("button", on ? "ghost" : "primary", (on ? "following #" : "follow #") + domain);
-            follow.type = "button";
-            follow.addEventListener("click", () => {
-              const next = followed().filter((item) => item !== domain);
-              if (!on) next.push(domain);
-              setFollowed(next);
-              paint();
-            });
-            row.append(follow);
+            row.append(button((on ? "following #" : "follow #") + domain, on ? "ghost" : "primary", async () => {
+              try { me = (await post("/api/follow", { domain, on: !on })).me; } catch (error) { toast(error.message); }
+              paint.last = ""; paint();
+            }));
           }
-          const clear = el("button", "ghost", "clear");
-          clear.type = "button";
-          clear.addEventListener("click", () => { domain = ""; query = ""; search.value = ""; paint(); });
-          row.append(clear);
+          row.append(button("clear", "ghost", () => { domain = ""; query = ""; search.value = ""; paint(); }));
           page.append(row);
         }
         const rows = allTopics();
@@ -556,69 +606,135 @@
         const followedRows = rows.filter((topic) => (topic.domains || []).some((name) => watch.includes(name)));
         const feeds = el("div", "feeds");
         const blocked = feed && feed.error ? feed.error : "";
-        feeds.append(column("all domains", "newest first", rows, blocked ? blocked : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
-        feeds.append(column("followed", watch.length ? "#" + watch.join(" #") : "", followedRows, watch.length ? "nothing new in the domains you follow." : "pick a #domain above and choose “follow” to collect it here."));
+        const waiting = !feed || (feed.syncing && rows.length === 0);
+        feeds.append(column("all domains", "newest first", rows, blocked ? blocked : waiting ? "catching up with logos.dev…" : domain ? "nothing in #" + domain + " yet. start the first topic with “new topic”." : query.trim() ? "nothing matches." : "no topics yet. start one with “new topic”."));
+        if (forum === PUBLIC) feeds.append(column("followed", watch.length ? "#" + watch.join(" #") : "", followedRows, watch.length ? "nothing new in the domains you follow." : "pick a #domain above and choose “follow” to collect it here."));
         page.append(feeds);
+      }
+
+      // ── A thread ──────────────────────────────────────────────────────────
+      function mediaBlock(item) {
+        const list = item.media || [];
+        if (!list.length) return null;
+        const box = el("div", "media");
+        list.forEach((m, index) => {
+          const fig = el("figure");
+          const video = m.mime.startsWith("video/");
+          const key = forum + "|" + item.id + "|" + index;
+          if (!video && previewUrls.has(key)) {
+            const img = el("img");
+            img.alt = "picture " + (index + 1);
+            img.src = previewUrls.get(key);
+            fig.append(img, el("figcaption", "", "preview · the full picture opens in Forumer on a desktop"));
+          } else {
+            fig.append(el("div", "play", video ? "▶" : "▧"));
+            fig.append(el("figcaption", "", (video ? "video · " + m.mime.slice(6).toUpperCase() : "picture") + " · " + size(m.size) + (video ? " · opens in Forumer on a desktop" : m.preview ? " · loading preview" : " · asking peers for a preview")));
+            if (!video && m.preview) loadPreview(item.id, index);
+          }
+          box.append(fig);
+        });
+        return box;
+      }
+      async function loadPreview(postId, index) {
+        const key = forum + "|" + postId + "|" + index;
+        if (previewUrls.has(key) || previewAsked.has(key)) return;
+        previewAsked.set(key, Date.now());
+        try {
+          const data = await getJson("/api/preview?forum=" + encodeURIComponent(forum) + "&post=" + postId + "&i=" + index);
+          const raw = atob(data.jpegBase64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          previewUrls.set(key, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+          paint.last = "";
+          paint();
+        } catch {
+          previewAsked.delete(key);
+        }
+      }
+      function askPreviews(ids) {
+        if (!ids.length) return;
+        post("/api/previews", { forum, ids }).catch(() => {});
+      }
+      function postMeta(item) {
+        const row = el("div", "row");
+        row.append(el("span", "meta", [item.author || "", ago(item.timestampMs), item.mine ? "you" : "", pendingText(item.id)].filter(Boolean).join(" · ")));
+        if (item.persona && !item.mine) {
+          row.append(button(mutes.has(item.persona) ? "unmute" : "mute", "ghost small", () => { sheet = { kind: "mute", persona: item.persona, author: item.author }; paint.last = ""; paint(); }));
+        }
+        return row;
       }
       function paintThread() {
         const topic = ((feed && feed.topics) || []).find((item) => item.id === openId);
         if (!topic) { screen = "home"; paintHome(); return; }
         const crumb = el("div");
-        const home = el("button", "crumb", "home");
-        home.type = "button";
-        home.addEventListener("click", () => { screen = "home"; openId = null; paint(); });
-        crumb.append(home, el("span", "meta", "  /  " + ((topic.domains || [])[0] ? "#" + topic.domains[0] : "topic")));
+        crumb.append(button(forumName(forum), "crumb", () => { screen = "home"; openId = null; paint(); }), el("span", "meta", "  /  " + ((topic.domains || [])[0] ? "#" + topic.domains[0] : "topic")));
         page.append(crumb, el("h1", "thread-title", topic.title || "Untitled"));
-        page.append(el("p", "meta", [topic.author || "", ago(topic.timestampMs), domainsText(topic.domains), pendingText(topic.id)].filter(Boolean).join(" · ")));
+        page.append(postMeta(topic));
         if (topic.body) page.append(el("p", "body", topic.body));
-        const tops = repliesFor(topic.id).filter((reply) => reply.parent === topic.id);
-        page.append(el("p", "", tops.length === 0 ? "no replies yet" : tops.length === 1 ? "1 reply" : tops.length + " replies"), el("div", "rule"));
+        const files = mediaBlock(topic);
+        if (files) page.append(files);
+        const actions = el("div", "row");
+        if (forum === PUBLIC) actions.append(button("copy link", "ghost small", () => copyText(topicLink(topic), false).then(() => toast("link copied. it opens this thread in Forumer, here or on a desktop."), () => toast("could not copy."))));
+        actions.append(button("copy text", "ghost small", () => copyText((topic.title || "") + "\n\n" + (topic.body || ""), false).then(() => toast("copied."), () => {})));
+        page.append(actions);
+        const all = repliesFor(topic.id);
+        const shown = all.filter((r) => !isMuted(r));
+        const hidden = all.length - shown.length;
+        const tops = shown.filter((reply) => reply.parent === topic.id);
+        page.append(el("p", "", tops.length === 0 ? "no replies yet" : tops.length === 1 ? "1 reply" : tops.length + " replies"));
+        if (hidden) page.append(el("p", "muted-note", hidden === 1 ? "1 reply from a muted persona is hidden." : hidden + " replies from muted personas are hidden."));
+        page.append(el("div", "rule"));
         for (const reply of tops) {
           const item = el("article", "reply");
-          item.append(el("p", "meta", [reply.author || "", ago(reply.timestampMs), pendingText(reply.id)].filter(Boolean).join(" · ")), el("p", "body", reply.body || ""));
-          const answer = el("button", "ghost", parentId === reply.id ? "replying to this comment" : "reply");
-          answer.type = "button";
-          answer.addEventListener("click", () => { parentId = parentId === reply.id ? topic.id : reply.id; paint(); });
-          item.append(answer);
-          for (const child of repliesFor(topic.id).filter((entry) => entry.parent === reply.id)) {
+          item.append(postMeta(reply), el("p", "body", reply.body || ""));
+          const rf = mediaBlock(reply);
+          if (rf) item.append(rf);
+          item.append(button(parentId === reply.id ? "replying to this comment" : "reply", "ghost", () => { parentId = parentId === reply.id ? topic.id : reply.id; paint(); }));
+          for (const child of shown.filter((entry) => entry.parent === reply.id)) {
             const sub = el("div", "nested");
-            sub.append(el("p", "meta", (child.author || "") + " · " + ago(child.timestampMs)), el("p", "body", child.body || ""));
+            sub.append(postMeta(child), el("p", "body", child.body || ""));
+            const cf = mediaBlock(child);
+            if (cf) sub.append(cf);
             item.append(sub);
           }
           page.append(item);
         }
         page.append(replyForm(topic));
+        const withImages = [topic].concat(all).filter((p) => (p.media || []).some((m, i) => m.mime.startsWith("image/") && !m.preview)).map((p) => p.id);
+        askPreviews(withImages);
       }
+      function disclosureChips(current, onPick) {
+        const row = el("div", "chips");
+        for (const option of ["persona", "alias", "anonymous"]) row.append(chip(option === "alias" && me && me.alias ? "as " + me.alias : option, current === option, () => onPick(option)));
+        return row;
+      }
+      function hint(d) {
+        if (d === "anonymous") return "a one-time key, never reused · 20-bit proof of work (about a second)";
+        if (d === "alias") return me && me.alias ? "shows as " + me.alias + " · " + me.persona : "set an alias first, in posting identity";
+        if (me && me.policy === "auto") return "a new persona for this post (rotation: auto)";
+        return me ? "signs as " + me.persona : "";
+      }
+      let replyAs = null;
       function replyForm(topic) {
-        const signing = profile();
+        const d = replyAs || (me ? me.disclosure : "persona");
         const form = el("form", "composer");
         if (parentId && parentId !== topic.id) form.append(el("p", "meta", "replying to that comment"));
         const body = el("textarea");
         body.required = true;
         body.placeholder = "Write a reply…";
         const error = el("p", "error", "");
-        const row = el("div", "filter");
-        row.append(el("span", "", "post as"));
-        for (const option of ["persona", "alias", "anonymous"]) {
-          const button = chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); });
-          row.append(button);
-        }
-        const button = el("button", "primary", "reply");
-        button.type = "submit";
-        form.append(body, row, el("p", "meta", hint(signing)), error, button);
+        const send = el("button", "primary", "reply");
+        send.type = "submit";
+        form.append(body, el("label", "", "post as"), disclosureChips(d, (option) => { replyAs = option; paint.last = ""; paint(); }), el("p", "meta", hint(d)), error, send);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          await sendMessage("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id }, button, error, () => { screen = "thread"; parentId = topic.id; paint.last = ""; paint(); });
+          await sendPost("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id, disclosure: d }, send, error, () => { screen = "thread"; parentId = topic.id; replyAs = null; paint.last = ""; paint(); });
         });
         return form;
       }
-      function hint(signing) {
-        if (signing.disclosure === "anonymous") return "one-time key, never reused · 20-bit proof of work (about a second)";
-        if (signing.disclosure === "alias") return signing.alias ? "shows as " + signing.alias : "set an alias first, in profile";
-        return me.persona ? "signs as " + me.persona : "signs as this phone's persona";
-      }
+      let topicAs = null;
       function paintComposer() {
-        const signing = profile();
+        const d = topicAs || (me ? me.disclosure : "persona");
         const form = el("form", "sheet");
         const titleInput = el("input");
         titleInput.type = "text";
@@ -626,7 +742,7 @@
         titleInput.maxLength = 200;
         titleInput.placeholder = "What do you want to ask or share?";
         const body = el("textarea");
-        body.placeholder = "Add details (optional). Headings, bold, lists and links are welcome.";
+        body.placeholder = "Add details (optional).";
         const domains = el("input");
         domains.type = "text";
         domains.placeholder = "privacy, campus";
@@ -636,7 +752,7 @@
         function refreshSuggestions() {
           suggestions.innerHTML = "";
           if (typed().length >= 3) return;
-          const pool = knownDomains().concat(SUGGESTED, ["crypto", "politics", "help"]);
+          const pool = knownDomains().concat(forum === PUBLIC ? SUGGESTED.concat(["crypto", "help"]) : ["general"]);
           const out = [];
           for (const name of pool) if (!out.includes(name) && !typed().includes(name)) out.push(name);
           for (const name of out.slice(0, 8)) suggestions.append(chip("+ " + name, false, () => { const list = typed(); if (list.length < 3) { list.push(name); domains.value = list.join(", "); refreshSuggestions(); } }));
@@ -645,21 +761,15 @@
         refreshSuggestions();
         const error = el("p", "error", "");
         const actions = el("div", "filter");
-        const cancel = el("button", "ghost", "cancel");
-        cancel.type = "button";
-        cancel.addEventListener("click", dismissComposer);
-        const post = el("button", "primary", "post");
-        post.type = "submit";
-        actions.append(cancel, post);
-        form.append(el("h2", "", "new topic"), el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains"), el("p", "meta", "up to 3 · type your own, comma-separated"), domains, suggestions, el("label", "", "post as"));
-        const choices = el("div", "chips");
-        for (const option of ["persona", "alias", "anonymous"]) choices.append(chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); }));
-        form.append(choices, el("p", "meta", hint(signing)), error, actions);
+        const send = el("button", "primary", "post");
+        send.type = "submit";
+        actions.append(button("cancel", "ghost", dismissComposer), send);
+        form.append(el("h2", "", forum === PUBLIC ? "new topic" : "new topic in " + forumName(forum)), el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains"), el("p", "meta", "up to 3 · type your own, comma-separated"), domains, suggestions, el("label", "", "post as"));
+        form.append(disclosureChips(d, (option) => { topicAs = option; paint.last = ""; paint(); }), el("p", "meta", hint(d)), el("p", "meta", "pictures and videos are attached in Forumer on a desktop; the phone shows their previews."), error, actions);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          const current = profile();
-          if (current.disclosure === "alias" && !current.alias.trim()) { error.textContent = "set an alias first, in profile"; return; }
-          await sendMessage("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value }, post, error, () => {
+          await sendPost("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value, disclosure: d }, send, error, () => {
+            topicAs = null;
             if (history.state && history.state.composer && history.state.depth > 0) history.back();
             else { composer = false; screen = "home"; paint.last = ""; paint(); }
           });
@@ -669,37 +779,220 @@
         document.body.append(scrim, form);
         titleInput.focus();
       }
-      // Signed posts logos.dev hasn't taken yet; the phone keeps retrying them.
-      function pendingText(id) {
-        return feed && Array.isArray(feed.pending) && feed.pending.includes(id) ? "sending…" : "";
-      }
-      async function sendMessage(path, extra, button, error, done) {
-        const current = profile();
-        button.disabled = true;
-        button.textContent = "signing…";
+      async function sendPost(path, extra, sendButton, error, done) {
+        sendButton.disabled = true;
+        sendButton.textContent = "signing…";
         error.textContent = "";
         try {
-          const data = await getJson(path, { method: "POST", body: JSON.stringify({ ...extra, seed: current.seed, disclosure: current.disclosure, alias: current.alias, showFingerprint: current.showFingerprint }) });
+          const data = await post(path, Object.assign({ forum }, extra));
           if (!data.id) throw new Error("That was not signed.");
           if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
           done();
+          if (data.pending) toast("signed. logos.dev didn't take it yet: the phone keeps trying.");
           load(true).catch(() => {});
         } catch (err) {
           error.textContent = err instanceof Error ? err.message : "That was not sent.";
-          button.disabled = false;
-          button.textContent = path === "/api/topic" ? "post" : "reply";
+          if (err && err.status === 409) error.textContent += " (you can post anyway from account & settings.)";
+          sendButton.disabled = false;
+          sendButton.textContent = path === "/api/topic" ? "post" : "reply";
         }
       }
+
+      // ── Sheets: private forums, mute ──────────────────────────────────────
+      function paintSheet() {
+        const form = el("form", "sheet");
+        const error = el("p", "error", "");
+        const close = () => { sheet = null; paint.last = ""; paint(); };
+        const actions = el("div", "filter");
+        actions.append(button("cancel", "ghost", close));
+        if (sheet.kind === "newForum") {
+          const name = el("input");
+          name.type = "text"; name.maxLength = 64; name.placeholder = "e.g. reading group"; name.required = true;
+          const make = el("button", "primary", "create");
+          make.type = "submit";
+          actions.append(make);
+          form.append(el("h2", "", "new private forum"), el("p", "sub", "only people you give its invite link can read and post. there is no admin: anyone with the link can share it on, and nobody can be removed. if a link leaks, make a new forum."), el("label", "", "name"), name, el("p", "meta", "the name travels in the invite link"), error, actions);
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            try {
+              const made = await post("/api/forums/create", { name: name.value.trim() });
+              me = made.me; forum = made.forum.id; feed = null; screen = "home"; openId = null; domain = "";
+              sheet = { kind: "invite", id: made.forum.id };
+              load(true).catch(() => {});
+              paint.last = ""; paint();
+            } catch (err) { error.textContent = err.message; }
+          });
+        } else if (sheet.kind === "join") {
+          const link = el("textarea");
+          link.placeholder = "paste the invite link";
+          link.value = sheet.key ? LINK_PREFIX + "…" : "";
+          link.style.minHeight = "80px";
+          const join = el("button", "primary", sheet.key ? "join “" + sheet.name + "”" : "join");
+          join.type = "submit";
+          actions.append(join);
+          form.append(el("h2", "", "join a private forum"));
+          if (sheet.key) form.append(el("p", "sub", "this link invites you to “" + sheet.name + "”. joining lets you read and post there. the link is the forum's key: whoever gave it to you, and anyone they shared it with, is in it too."));
+          else form.append(el("p", "sub", "an invite link is the forum's key. joining lets you read and post there."), link);
+          form.append(error, actions);
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const parsed = sheet.key ? sheet : parseLink(link.value);
+            if (!parsed || !parsed.key) { error.textContent = "that is not a Forumer invite link."; return; }
+            try {
+              const joined = await post("/api/forums/join", { key: parsed.key, name: parsed.name });
+              me = joined.me; forum = joined.forum.id; feed = null; screen = "home"; openId = null; domain = ""; sheet = null;
+              load(true).catch(() => {});
+              paint.last = ""; paint();
+            } catch (err) { error.textContent = err.message; }
+          });
+        } else if (sheet.kind === "invite") {
+          form.append(el("h2", "", "invite to “" + forumName(sheet.id) + "”"), el("p", "sub", "the link is the forum's key: anyone who has it can read everything in the forum and post there. send it only to people you mean to invite, over a channel you trust."), error);
+          const copy = button("copy invite link", "primary", async () => {
+            try {
+              const data = await getJson("/api/forums/invite?id=" + sheet.id);
+              await copyText(data.link, true);
+              error.textContent = "";
+              copy.textContent = "copied";
+            } catch (err) { error.textContent = err.message; }
+          });
+          actions.innerHTML = "";
+          actions.append(button("done", "ghost", close), copy);
+          form.append(actions);
+        } else if (sheet.kind === "leave") {
+          form.append(el("h2", "", "leave “" + forumName(sheet.id) + "”?"), el("p", "sub", "this phone forgets the forum's key and its posts. to come back you need the invite link again. others in the forum are not told."), error);
+          actions.append(button("leave", "primary", async () => {
+            try {
+              me = (await post("/api/forums/leave", { id: sheet.id })).me;
+              forum = PUBLIC; feed = null; screen = "home"; openId = null; sheet = null;
+              load(true).catch(() => {});
+              paint.last = ""; paint();
+            } catch (err) { error.textContent = err.message; }
+          }));
+          form.append(actions);
+        } else if (sheet.kind === "mute") {
+          const on = mutes.has(sheet.persona);
+          form.append(el("h2", "", (on ? "unmute " : "mute ") + sheet.persona), el("p", "sub", on ? "show this persona's posts again." : "hide this persona's posts and replies on this phone. it isn't told, and nothing changes for anyone else. a persona can post under a new one, so muting can't keep anyone out."), error);
+          actions.append(button(on ? "unmute" : "mute", "primary", async () => {
+            const next = new Set(mutes);
+            if (on) next.delete(sheet.persona); else next.add(sheet.persona);
+            try {
+              await post("/api/private", { name: "mutes", text: JSON.stringify([...next]) });
+              mutes = next; sheet = null; paint.last = ""; paint();
+            } catch (err) { error.textContent = err.message; }
+          }));
+          form.append(actions);
+        }
+        const scrim = el("div", "scrim");
+        scrim.addEventListener("click", close);
+        document.body.append(scrim, form);
+      }
+
+      // ── Other screens ─────────────────────────────────────────────────────
       function paintSimple(title, node) {
         page.append(el("h1", "", title));
         page.append(node);
       }
+      function paintReplies() {
+        const mineIds = new Set(((feed && feed.topics) || []).filter((t) => t.mine).map((t) => t.id).concat(((feed && feed.replies) || []).filter((r) => r.mine).map((r) => r.id)));
+        const rows = ((feed && feed.replies) || []).filter((r) => !r.mine && !isMuted(r) && (mineIds.has(r.parent) || mineIds.has(r.root))).sort((a, b) => b.timestampMs - a.timestampMs);
+        const box = el("div");
+        if (!rows.length) box.append(el("p", "empty", "nothing yet. when someone answers you, or replies in a thread you started, it shows up here."));
+        for (const reply of rows) {
+          const item = el("button", "topic");
+          item.type = "button";
+          const topic = ((feed && feed.topics) || []).find((t) => t.id === reply.root);
+          item.append(el("p", "", reply.body || ""), el("div", "meta", [reply.author || "", ago(reply.timestampMs), topic ? "in “" + topic.title + "”" : ""].filter(Boolean).join(" · ")));
+          item.addEventListener("click", () => { openId = reply.root; parentId = reply.root; screen = "thread"; paint(); });
+          box.append(item);
+        }
+        paintSimple("replies to you", box);
+      }
+      function paintMine() {
+        const rows = ((feed && feed.topics) || []).filter((t) => t.mine);
+        const box = el("div");
+        if (!rows.length) box.append(el("p", "empty", "nothing yet. topics you start in " + forumName(forum) + " collect here. anonymous posts aren't listed: their keys are never kept."));
+        for (const topic of rows) box.append(topicButton(topic));
+        paintSimple("my posts", box);
+      }
+      function paintMissed() {
+        const ids = new Set((feed && feed.pending) || []);
+        const rows = ((feed && feed.topics) || []).concat((feed && feed.replies) || []).filter((p) => ids.has(p.id));
+        const box = el("div");
+        box.append(el("p", "soon", "signed posts logos.dev hasn't taken yet. the phone keeps trying while the app is open: after 5 s, then twice as long each time, up to every 5 min, for a day. peers also ask for them when they're missing."));
+        for (const p of rows) box.append(el("p", "body", p.title || p.body || ""), el("p", "meta", (p.author || "") + " · " + ago(p.timestampMs)));
+        if (!rows.length) box.append(el("p", "empty", "nothing waiting."));
+        box.append(button("check now", "primary", () => load(true)));
+        paintSimple("waiting to send", box);
+      }
+      // A settings change repaints the screen, so its error is kept here.
+      let screenError = "";
+      async function saveSettings(changes) {
+        try {
+          me = (await post("/api/settings", changes)).me;
+          screenError = "";
+        } catch (err) {
+          screenError = err.message;
+        }
+        paint.last = ""; paint();
+      }
+      function paintProfile() {
+        const box = el("div");
+        const error = el("p", "error", screenError);
+        box.append(el("p", "sub", "a persona is a key made from your account. anyone can check a post was signed by it; nobody can tell two of your personas belong to the same account."));
+        box.append(el("p", "", "current persona"), el("p", "meta selectable", me.persona));
+        box.append(el("p", "", "rotation"), el("p", "meta", "keep: one persona for everything · manual: the same one until you rotate · auto: a new persona for every post"));
+        const policies = el("div", "chips");
+        for (const p of ["keep", "manual", "auto"]) policies.append(chip(p, me.policy === p, () => saveSettings({ policy: p })));
+        box.append(policies);
+        if (me.policy !== "auto") box.append(button("rotate now", "ghost", async () => {
+          try { me = (await post("/api/rotate")).me; toast("now posting as " + me.persona); } catch (err) { error.textContent = err.message; }
+        }));
+        box.append(el("p", "", "post as, by default"), el("p", "meta", "you can still change it on each post"), disclosureChips(me.disclosure, (option) => saveSettings({ disclosure: option })));
+        const alias = el("input");
+        alias.type = "text";
+        alias.maxLength = 32;
+        alias.value = me.alias || "";
+        alias.placeholder = "e.g. night owl";
+        alias.addEventListener("change", () => saveSettings({ alias: alias.value.trim() }));
+        box.append(el("p", "", "alias"), el("p", "meta", "a display name, always shown next to the persona's fingerprint"), alias, error);
+        paintSimple("posting identity", box);
+      }
+      function paintSettings() {
+        const box = el("div");
+        const error = el("p", "error", screenError);
+        box.append(el("p", "", "account"), el("p", "meta", me.label + " · this phone keeps it in its private storage, encrypted with your password, and out of backups."));
+        if (me.restoring) {
+          box.append(el("p", "notice", "restoring: posting waits until this account's history has arrived, so a persona you used elsewhere isn't handed out again."));
+          box.append(button("post anyway", "ghost", async () => { try { me = (await post("/api/restore/finish")).me; paint.last = ""; paint(); } catch (err) { error.textContent = err.message; } }));
+        }
+        const oldPw = el("input"); oldPw.type = "password"; oldPw.placeholder = "current password"; oldPw.autocomplete = "current-password";
+        const newPw = el("input"); newPw.type = "password"; newPw.placeholder = "new password (8+ characters)"; newPw.autocomplete = "new-password";
+        box.append(el("label", "", "change password"), oldPw, newPw, button("change password", "ghost", async () => {
+          if (newPw.value.length < 8) { error.textContent = "the new password must be at least 8 characters"; return; }
+          try { me = (await post("/api/account/password", { oldPassword: oldPw.value, newPassword: newPw.value })).me; oldPw.value = ""; newPw.value = ""; toast("password changed."); }
+          catch (err) { error.textContent = err.message; }
+        }));
+        box.append(el("p", "", "recovery phrase"), el("p", "meta", "shown once, when the account was made. it also restores this account in Forumer on a desktop. lost it? while you still know the password, make a new account and move to it."));
+        box.append(el("p", "", "muted personas"));
+        if (!mutes.size) box.append(el("p", "meta", "none"));
+        for (const persona of mutes) {
+          const row = el("div", "row");
+          row.append(el("span", "meta", persona), button("unmute", "ghost small", () => { sheet = { kind: "mute", persona }; paint.last = ""; paint(); }));
+          box.append(row);
+        }
+        box.append(el("p", "", "network"), el("p", "soon", connectionText() + " · light client on logos.dev: store, light push and filter. the nodes serving this phone see its IP address and which forum topics it follows, not what's in private forums."));
+        box.append(button(document.documentElement.dataset.theme === "dark" ? "light theme" : "dark theme", "ghost", () => document.querySelector("#theme").click()));
+        box.append(button("lock", "primary", lock), error);
+        paintSimple("account & settings", box);
+      }
+
+      // ── Painting ──────────────────────────────────────────────────────────
       function snapshot() {
-        return { screen, openId, parentId, domain, query, composer: !!composer };
+        return { screen, openId, parentId, domain, query, forum, composer: !!composer };
       }
       function viewKey(state) {
         if (!state) return "";
-        return [state.screen, state.openId || "", state.domain || "", state.composer ? "1" : "0"].join("|");
+        return [state.screen, state.openId || "", state.domain || "", state.forum || "", state.composer ? "1" : "0"].join("|");
       }
       function commitView() {
         if (!historyReady || restoring) return;
@@ -724,101 +1017,26 @@
         paint();
       }
       function paint() {
+        if (!me) return;
         paintChrome();
-        const typing = !restoring && document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement !== search;
-        const signature = [screen, openId || "", parentId || "", domain, query, composer, (feed && feed.topics || []).length, (feed && feed.replies || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, profile().disclosure].join("|");
+        const typing = !restoring && document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== search;
+        const signature = [screen, forum, openId || "", parentId || "", domain, query, composer, !!sheet, toastText, (feed && feed.topics || []).length, (feed && feed.replies || []).length, (feed && feed.pending || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, feed && feed.previews, me.disclosure, me.policy, me.persona, me.alias, mutes.size, previewUrls.size, screenError].join("|");
         if (typing || signature === paint.last) return;
         paint.last = signature;
         page.innerHTML = "";
         document.querySelectorAll(".scrim, .sheet").forEach((node) => node.remove());
+        if (toastText) page.append(el("p", "notice", toastText));
+        if (me.restoring && screen !== "settings") page.append(el("p", "notice", "restoring this account: posting waits until its history has arrived (about a minute after the first answer from logos.dev)."));
         if (composer) paintComposer();
+        if (sheet) paintSheet();
         if (screen === "thread" && openId) paintThread();
-        else if (screen === "replies") {
-          const mine = new Set(mineTopics().map((topic) => topic.id));
-          const rows = ((feed && feed.replies) || []).filter((reply) => mine.has(reply.root));
-          const box = el("div");
-          if (!rows.length) box.append(el("p", "empty", "nothing yet. when someone answers you, or replies in a thread you started or joined, it shows up here, even for posts you made anonymously."));
-          for (const reply of rows) box.append(el("p", "body", reply.body || ""), el("p", "meta", (reply.author || "") + " · " + ago(reply.timestampMs)));
-          paintSimple("replies", box);
-        } else if (screen === "missed") {
-          const box = el("div");
-          box.append(el("p", "soon", "nothing waiting. posts that can't reach the network stay here and are retried automatically: after 15 s, 30 s, 1 min, 2 min, 4 min, then every 5 min."));
-          const button = el("button", "primary", "retry all");
-          button.type = "button";
-          button.addEventListener("click", () => load(true));
-          box.append(button);
-          paintSimple("missed", box);
-        } else if (screen === "mine") {
-          const rows = mineTopics();
-          const box = el("div");
-          if (!rows.length) box.append(el("p", "empty", "nothing yet. your topics and replies will collect here."));
-          for (const topic of rows) box.append(topicButton(topic));
-          paintSimple("my posts", box);
-        } else if (screen === "chats") {
-          const box = el("div");
-          box.append(el("p", "sub", "private messages between personas, end-to-end encrypted. coming in a later version."));
-          box.append(el("p", "", "how it will work"));
-          box.append(el("p", "soon", "open someone's persona from a post and start a chat. messages go only to that persona, are encrypted on your device, and never reveal your other personas. there are no group chats."));
-          paintSimple("chats", box);
-        }
+        else if (screen === "replies") paintReplies();
+        else if (screen === "missed") paintMissed();
+        else if (screen === "mine") paintMine();
         else if (screen === "profile") paintProfile();
         else if (screen === "settings") paintSettings();
-        else if (screen === "backup") paintBackup();
         else paintHome();
         commitView();
-      }
-      function paintProfile() {
-        const signing = profile();
-        const box = el("div");
-        box.append(el("p", "sub", "a persona is a key made from your identity. anyone can check a post was signed by it; nobody can tell two of your personas belong to the same person."));
-        const choices = el("div", "chips");
-        for (const option of ["persona", "alias", "anonymous"]) choices.append(chip(option, signing.disclosure === option, () => { save({ ...profile(), disclosure: option }); paint(); }));
-        const alias = el("input");
-        alias.type = "text";
-        alias.maxLength = 32;
-        alias.value = signing.alias || "";
-        alias.placeholder = "e.g. night owl";
-        alias.addEventListener("change", () => save({ ...profile(), alias: alias.value }));
-        box.append(el("p", "", "post as, by default"), el("p", "meta", "you can still change it on each post"), choices, el("p", "", "alias"), el("p", "meta", "a display name, shown next to the persona"), alias);
-        paintSimple("profile", box);
-      }
-      function paintSettings() {
-        const box = el("div");
-        const toggle = el("button", "primary", document.documentElement.dataset.theme === "dark" ? "light theme" : "dark theme");
-        toggle.type = "button";
-        toggle.addEventListener("click", () => document.querySelector("#theme").click());
-        box.append(el("p", "soon", connectionText()), toggle);
-        paintSimple("settings", box);
-      }
-      function paintBackup() {
-        const box = el("div");
-        box.append(el("p", "soon", "anyone who sees it can post as you, so check nobody is looking."));
-        const reveal = el("button", "ghost", "show phrase");
-        reveal.type = "button";
-        const shown = el("p", "meta", "");
-        reveal.addEventListener("click", () => { shown.textContent = profile().seed; });
-        const restore = el("input");
-        restore.type = "text";
-        restore.placeholder = "paste a 64-character key";
-        const saveKey = el("button", "primary", "restore");
-        saveKey.type = "button";
-        const error = el("p", "error", "");
-        saveKey.addEventListener("click", () => {
-          const seed = restore.value.trim().toLowerCase();
-          if (!/^[0-9a-f]{64}$/.test(seed)) { error.textContent = "That key should be 64 hex characters."; return; }
-          save({ ...profile(), seed });
-          error.textContent = "";
-          shown.textContent = "restored";
-        });
-        box.append(reveal, shown, el("label", "", "restore"), restore, saveKey, error);
-        paintSimple("backup", box);
-      }
-      async function identify() {
-        try {
-          const current = profile();
-          me = await getJson("/api/who", { method: "POST", body: JSON.stringify(current) });
-          paintChrome();
-        } catch {}
       }
       let loading = null;
       function load(force) {
@@ -828,12 +1046,28 @@
         return run;
       }
       async function loadNow(force) {
-        const state = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
-        feed = await getJson(force ? "/api/feed?force=1" : "/api/feed").catch((error) => ({ status: "unreachable", error: error.message, topics: [], replies: [], syncing: false }));
-        if (state.state === "down" && (!feed.topics || !feed.topics.length)) feed = { ...feed, error: (state.detail || "Connecting to logos.dev from this phone.").replace(/this computer/g, "this phone") };
+        if (!me) return;
+        const wanted = forum;
+        relay = await getJson("/api/status").catch((error) => ({ detail: error.message, state: "down" }));
+        let next;
+        try {
+          next = await getJson("/api/feed?forum=" + encodeURIComponent(wanted) + (force ? "&force=1" : ""));
+        } catch (error) {
+          if (error.status === 401) { showLogin(); return; }
+          next = { status: "unreachable", error: error.message, topics: [], replies: [], syncing: false };
+        }
+        if (wanted !== forum) return;
+        next.previews = ((next.topics || []).concat(next.replies || [])).reduce((n, p) => n + (p.media || []).filter((m) => m.preview).length, 0);
+        feed = next;
         paint();
       }
-      search.addEventListener("input", () => { query = search.value; screen = "home"; paint(); });
+
+      // ── Navigation and gestures ───────────────────────────────────────────
+      search.addEventListener("input", () => {
+        const link = parseLink(search.value);
+        if (link) { search.value = ""; query = ""; closeDrawer(); openLink(link); return; }
+        query = search.value; screen = "home"; paint();
+      });
       document.querySelector("#menu").addEventListener("click", () => {
         if (sidebar.classList.contains("open")) closeDrawer();
         else openDrawer();
@@ -841,7 +1075,7 @@
       document.querySelector("#close-drawer").addEventListener("click", closeDrawer);
       for (const brand of document.querySelectorAll("[data-home]")) {
         brand.addEventListener("click", () => {
-          screen = "home"; openId = null; parentId = null; domain = ""; query = ""; search.value = ""; composer = false;
+          screen = "home"; openId = null; parentId = null; domain = ""; query = ""; search.value = ""; composer = false; sheet = null;
           closeDrawer();
           paint();
           const scroller = document.querySelector("main");
@@ -856,6 +1090,7 @@
       });
       window.forumerBack = function () {
         if (!document.querySelector("#login").hidden) return false;
+        if (sheet) { sheet = null; paint.last = ""; paint(); return true; }
         if (sidebar.classList.contains("open")) {
           closeDrawer();
           return true;
@@ -876,6 +1111,8 @@
         domain = state.domain || "";
         query = state.query || "";
         composer = !!state.composer;
+        const nextForum = state.forum && me && (state.forum === PUBLIC || (me.forums || []).some((f) => f.id === state.forum)) ? state.forum : PUBLIC;
+        if (nextForum !== forum) { forum = nextForum; feed = null; load(true).catch(() => {}); }
         search.value = query;
         closeDrawer();
         paint.last = "";
@@ -884,8 +1121,6 @@
         const scroller = document.querySelector("main");
         if (scroller) scroller.scrollTop = 0;
       });
-      history.replaceState(Object.assign({ depth: 0 }, snapshot()), "");
-      historyReady = true;
       if (history.scrollRestoration) history.scrollRestoration = "manual";
       drawerScrim.addEventListener("click", closeDrawer);
       let swipeX = null;
@@ -899,47 +1134,90 @@
         document.documentElement.dataset.theme = next;
         localStorage.setItem(THEME_KEY, next);
         document.querySelector("#theme").textContent = next === "dark" ? "☀" : "☾";
+        paint.last = "";
+        paint();
       });
-      let appStarted = false;
-      function enterApp() {
+
+      // ── Account: lock screen ──────────────────────────────────────────────
+      let refresher = null;
+      async function enterApp(next) {
+        me = next;
+        for (const key of OLD_KEYS) localStorage.removeItem(key);
+        try {
+          const saved = await getJson("/api/private?name=mutes");
+          const parsed = saved.text ? JSON.parse(saved.text) : [];
+          mutes = new Set(Array.isArray(parsed) ? parsed.filter((p) => typeof p === "string") : []);
+        } catch { mutes = new Set(); }
+        if (forum !== PUBLIC && !(me.forums || []).some((f) => f.id === forum)) forum = PUBLIC;
         document.body.classList.remove("locked");
         document.querySelector("#login").hidden = true;
-        if (appStarted) {
-          paint.last = "";
-          paint();
-          return;
+        secureScreen(false);
+        if (!historyReady) {
+          history.replaceState(Object.assign({ depth: 0 }, snapshot()), "");
+          historyReady = true;
         }
-        appStarted = true;
+        paint.last = "";
         paint();
-        identify();
-        (async function start() {
-        for (let attempt = 0; attempt < 8; attempt++) {
-          try {
-            await load(false);
-            setInterval(() => { load(false).catch(() => {}); }, 4000);
-            return;
-          } catch (error) {
-            conn.textContent = error instanceof Error ? error.message : "Could not reach logos.dev.";
-            await new Promise((resolve) => setTimeout(resolve, 400));
-          }
-        }
-      })();
+        if (pendingLink) { const link = pendingLink; pendingLink = null; openLink(parseLink(link)); }
+        load(true).catch(() => {});
+        if (!refresher) refresher = setInterval(() => { if (me) load(false).catch(() => {}); }, 4000);
+      }
+      async function lock() {
+        try { await post("/api/account/lock"); } catch {}
+        me = null; feed = null; sheet = null; composer = false; screen = "home"; openId = null;
+        for (const url of previewUrls.values()) URL.revokeObjectURL(url);
+        previewUrls.clear();
+        previewAsked.clear();
+        mutes = new Set();
+        page.innerHTML = "";
+        showLogin();
       }
       const loginError = document.querySelector("#login-error");
-      function showLogin(mode) {
-        const hasVault = !!localStorage.getItem(VAULT_KEY);
-        const next = mode || (hasVault ? "unlock" : "create");
+      let accountList = { accounts: [] };
+      async function showLogin(mode) {
         document.body.classList.add("locked");
         document.querySelector("#login").hidden = false;
-        document.querySelector("#login-back-unlock").hidden = !hasVault;
-        document.querySelector("#login-restore-back").hidden = !hasVault;
-        let label = "Main";
-        try { label = JSON.parse(localStorage.getItem(VAULT_KEY) || "{}").label || "Main"; } catch {}
-        document.querySelector("#login-label").textContent = label;
+        secureScreen(true);
+        try { accountList = await getJson("/api/accounts"); } catch { accountList = { accounts: [], selected: "" }; }
+        if (accountList.unlocked && !mode) {
+          try { const data = await getJson("/api/me"); enterApp(data.me); return; } catch {}
+        }
+        const has = (accountList.accounts || []).length > 0;
+        const next = mode || (has ? "unlock" : "create");
+        const select = document.querySelector("#login-account");
+        select.innerHTML = "";
+        for (const a of accountList.accounts || []) {
+          const option = el("option", "", a.label);
+          option.value = a.id;
+          if (a.id === accountList.selected) option.selected = true;
+          select.append(option);
+        }
+        document.querySelector("#login-back-unlock").hidden = !has;
+        document.querySelector("#login-restore-back").hidden = !has;
+        document.querySelector("#login-old").hidden = !OLD_KEYS.some((key) => localStorage.getItem(key));
         for (const panel of document.querySelectorAll("[data-login-mode]")) panel.hidden = panel.dataset.loginMode !== next;
         loginError.textContent = "";
-        const button = document.querySelector(next === "unlock" ? "#login-unlock" : next === "create" ? "#login-create" : "#login-restore");
-        if (button) button.disabled = false;
+        const target = document.querySelector(next === "unlock" ? "#login-password" : next === "create" ? "#login-name" : next === "restore" ? "#login-phrase" : "#login-phrase-saved");
+        if (target) target.focus();
+      }
+      function showPhrase(phrase, then) {
+        const words = phrase.split(" ");
+        const grid = document.querySelector("#login-phrase-words");
+        grid.innerHTML = "";
+        words.forEach((word, i) => { const cell = el("span"); cell.append(el("i", "", String(i + 1)), document.createTextNode(word)); grid.append(cell); });
+        const saved = document.querySelector("#login-phrase-saved");
+        const done = document.querySelector("#login-phrase-done");
+        saved.checked = false;
+        done.disabled = true;
+        saved.onchange = () => { done.disabled = !saved.checked; };
+        done.onclick = () => { grid.innerHTML = ""; then(); };
+        for (const panel of document.querySelectorAll("[data-login-mode]")) panel.hidden = panel.dataset.loginMode !== "phrase";
+        loginError.textContent = "";
+      }
+      function passwordProblem(password, again) {
+        if (again !== undefined && password !== again) return "the passwords don't match";
+        if (password.length < 8) return "the password must be at least 8 characters";
+        return "";
       }
       document.querySelector("#login").addEventListener("click", (event) => {
         const goto = event.target && event.target.dataset ? event.target.dataset.loginGoto : "";
@@ -948,59 +1226,47 @@
       document.querySelector("#login-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const mode = document.querySelector("[data-login-mode]:not([hidden])").dataset.loginMode;
-        const button = document.querySelector(mode === "unlock" ? "#login-unlock" : mode === "create" ? "#login-create" : "#login-restore");
+        if (mode === "phrase") return;
+        const submit = document.querySelector(mode === "unlock" ? "#login-unlock" : mode === "create" ? "#login-create" : "#login-restore");
         loginError.textContent = "";
-        button.disabled = true;
-        const idle = button.textContent;
+        submit.disabled = true;
+        const idle = submit.textContent;
         try {
           if (mode === "unlock") {
-            button.textContent = "unlocking…";
-            await openVault(document.querySelector("#login-password").value);
-            document.querySelector("#login-password").value = "";
+            submit.textContent = "unlocking…";
+            const password = document.querySelector("#login-password");
+            const data = await post("/api/account/unlock", { id: document.querySelector("#login-account").value, password: password.value });
+            password.value = "";
+            await enterApp(data.me);
           } else if (mode === "create") {
-            if (localStorage.getItem(VAULT_KEY)) {
-              loginError.textContent = "this phone already has an identity. unlock it to continue.";
-              return;
-            }
-            const password = document.querySelector("#login-create-pw").value;
-            const problem = passwordProblem(password, document.querySelector("#login-create-pw2").value);
+            const pw = document.querySelector("#login-create-pw");
+            const pw2 = document.querySelector("#login-create-pw2");
+            const problem = passwordProblem(pw.value, pw2.value);
             if (problem) { loginError.textContent = problem; return; }
-            button.textContent = "creating…";
-            const name = document.querySelector("#login-name").value.trim() || "Main";
-            const salt = crypto.getRandomValues(new Uint8Array(16));
-            const key = await deriveKey(password, salt, VAULT_ITER);
-            await writeVault(savedProfile() || freshProfile(), key, { salt, iter: VAULT_ITER, label: name });
-            document.querySelector("#login-create-pw").value = "";
-            document.querySelector("#login-create-pw2").value = "";
+            submit.textContent = "creating…";
+            const data = await post("/api/account/create", { label: document.querySelector("#login-name").value.trim(), password: pw.value });
+            pw.value = ""; pw2.value = "";
+            showPhrase(data.phrase, () => enterApp(data.me));
           } else {
-            const password = document.querySelector("#login-restore-pw").value;
-            const problem = passwordProblem(password, document.querySelector("#login-restore-pw2").value);
+            const pw = document.querySelector("#login-restore-pw");
+            const pw2 = document.querySelector("#login-restore-pw2");
+            const problem = passwordProblem(pw.value, pw2.value);
             if (problem) { loginError.textContent = problem; return; }
-            const seed = document.querySelector("#login-phrase").value.trim().toLowerCase();
-            if (!/^[0-9a-f]{64}$/.test(seed)) {
-              loginError.textContent = "That key should be 64 hex characters.";
-              return;
-            }
-            button.textContent = "restoring…";
-            const name = document.querySelector("#login-restore-name").value.trim() || "Main";
-            const salt = crypto.getRandomValues(new Uint8Array(16));
-            const key = await deriveKey(password, salt, VAULT_ITER);
-            const kept = savedProfile();
-            const profileObj = kept && kept.seed === seed ? kept : { seed, disclosure: "persona", alias: "", showFingerprint: true };
-            await writeVault(profileObj, key, { salt, iter: VAULT_ITER, label: name });
-            document.querySelector("#login-phrase").value = "";
-            document.querySelector("#login-restore-pw").value = "";
-            document.querySelector("#login-restore-pw2").value = "";
+            const phraseInput = document.querySelector("#login-phrase");
+            const phrase = phraseInput.value.trim().toLowerCase().split(/\s+/).join(" ");
+            if (phrase.split(" ").length !== 24) { loginError.textContent = "a recovery phrase is 24 words"; return; }
+            submit.textContent = "restoring…";
+            const data = await post("/api/account/restore", { phrase, label: document.querySelector("#login-restore-name").value.trim(), password: pw.value });
+            phraseInput.value = ""; pw.value = ""; pw2.value = "";
+            await enterApp(data.me);
           }
-          enterApp();
         } catch (error) {
-          loginError.textContent = error instanceof Error ? error.message : "wrong password";
+          loginError.textContent = error instanceof Error ? error.message : "that didn't work";
         } finally {
-          button.disabled = false;
-          button.textContent = idle;
+          submit.disabled = false;
+          submit.textContent = idle;
         }
       });
-      if (localStorage.getItem(VAULT_KEY)) localStorage.removeItem(KEY);
       showLogin();
     </script>
   </body>
