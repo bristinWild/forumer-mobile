@@ -63,8 +63,12 @@ public class MainActivity extends ComponentActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
         FrameLayout root = findViewById(R.id.root);
+        // Android 15 draws apps edge to edge and no longer resizes them for the
+        // keyboard (adjustResize does nothing there), so the keyboard covered
+        // the send buttons. Pad for the keyboard as well as the system bars:
+        // the WebView shrinks to the space above the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });

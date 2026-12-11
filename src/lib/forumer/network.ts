@@ -219,6 +219,27 @@ export function setOwnPosts(ids: Iterable<string>) {
   ownPostIds = new Set(ids);
 }
 
+/**
+ * Replies to this account in every forum it's in: answers to its posts, and
+ * replies in threads it started. Its own replies don't count.
+ */
+export function repliesToMe(): { forum: string; id: string; root: string }[] {
+  const out: { forum: string; id: string; root: string }[] = [];
+  if (ownKeySet.size === 0 && ownPostIds.size === 0) return out;
+  for (const forum of forums.values()) {
+    const mine = new Set<string>();
+    for (const post of forum.held.values()) {
+      if (ownKeySet.has(keyHex(post.publicKey)) || ownPostIds.has(post.id)) mine.add(post.id);
+    }
+    if (mine.size === 0) continue;
+    for (const post of forum.held.values()) {
+      if (post.kind !== "reply" || mine.has(post.id)) continue;
+      if (mine.has(post.parent) || mine.has(post.root)) out.push({ forum: forum.id, id: post.id, root: post.root });
+    }
+  }
+  return out;
+}
+
 /** Held author keys that are this account's personas. */
 export function ownKeysSeen(): string[] {
   return [...knownAuthors].filter((key) => ownKeySet.has(key));

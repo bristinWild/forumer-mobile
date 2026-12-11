@@ -46,6 +46,7 @@ import {
   pendingIds,
   previewOf,
   publishSigned,
+  repliesToMe,
   restorePosts,
   setOwnKeys,
   setOwnPosts,
@@ -136,13 +137,58 @@ function noteOwnPost(id: string) {
 function afterUnlock(me: Me): Me {
   setOwnKeys(ownKeys());
   loadOwnPosts();
+  loadReadReplies();
   setPrivateForums(me.forums);
   notedOwn = new Set();
   restoreFinishAt = 0;
   return noteOwnPosts() ?? me;
 }
 
+// Replies this account has seen (account file "read"), for the unread count.
+let readReplies = new Set<string>();
+const READ_LIMIT = 20_000;
+
+function loadReadReplies() {
+  try {
+    const parsed = JSON.parse(loadPrivate("read") || "[]") as unknown;
+    readReplies = new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && /^[0-9a-f]{32}$/.test(id)) : []);
+  } catch {
+    readReplies = new Set();
+  }
+}
+
+function markRead(ids: string[]) {
+  let changed = false;
+  for (const id of ids) {
+    if (/^[0-9a-f]{32}$/.test(id) && !readReplies.has(id)) {
+      readReplies.add(id);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  if (readReplies.size > READ_LIMIT) readReplies = new Set([...readReplies].slice(-READ_LIMIT));
+  try {
+    savePrivate("read", JSON.stringify([...readReplies]));
+  } catch (error) {
+    console.error("Forumer could not save read replies", error instanceof Error ? error.message : "");
+  }
+}
+
+/** Unread replies to this account, in all and per forum. */
+function unread(): { total: number; byForum: Record<string, number>; ids: string[] } {
+  const byForum: Record<string, number> = {};
+  const ids: string[] = [];
+  if (!currentAccount()) return { total: 0, byForum, ids };
+  for (const reply of repliesToMe()) {
+    if (readReplies.has(reply.id)) continue;
+    byForum[reply.forum] = (byForum[reply.forum] ?? 0) + 1;
+    ids.push(reply.id);
+  }
+  return { total: ids.length, byForum, ids };
+}
+
 function afterLock() {
+  readReplies = new Set();
   setOwnKeys([]);
   ownPosts = [];
   setOwnPosts([]);
@@ -279,6 +325,7 @@ const getRoutes: Record<string, Route> = {
     ...(await getFeed(url.searchParams.get("force") === "1", forumOf(url.searchParams.get("forum") ?? undefined))),
     pending: pendingIds(),
     sendProblem: pendingIds().length ? lastSendProblem() : "",
+    unread: unread(),
   }),
   "/api/preview": (_body, url) => {
     const jpeg = previewOf(
@@ -354,6 +401,12 @@ const postRoutes: Record<string, Route> = {
     setPrivateForums(me.forums);
     forgetForum(id);
     return { me };
+  },
+  "/api/read": (body) => {
+    requireMe();
+    const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string").slice(0, 5_000) : [];
+    markRead(ids);
+    return { unread: unread() };
   },
   "/api/previews": async (body) => {
     const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];

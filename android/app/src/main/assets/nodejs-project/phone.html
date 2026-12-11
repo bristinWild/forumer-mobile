@@ -161,6 +161,9 @@
       .notice { background: var(--raised); border: 1px solid var(--border-strong); border-radius: 4px; padding: 12px; margin: 0 0 16px; color: var(--text2); }
       select { width: 100%; background: var(--field); border: 1px solid var(--border-strong); border-radius: 4px; padding: 10px 12px; color: inherit; font: inherit; }
       .lock-form label input[type="checkbox"] { margin-right: 8px; }
+      .badge { display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 8px; border-radius: 999px; background: var(--accent); color: var(--inverse-text); font: 600 11px/18px "Share Tech Mono", monospace; text-align: center; vertical-align: 1px; }
+      .menu { position: relative; }
+      .menu .dotbadge { position: absolute; top: 4px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
     </style>
   </head>
   <body class="locked">
@@ -512,12 +515,16 @@
         document.querySelector("#topbar-title").textContent = forum === PUBLIC ? "Forumer" : forumName(forum);
         nav.innerHTML = "";
         nav.append(el("div", "nav-label", "forums"));
-        nav.append(navButton("public", "forum:" + PUBLIC, forum === PUBLIC && (screen === "home" || screen === "thread")));
-        for (const f of (me && me.forums) || []) nav.append(navButton("🔒 " + f.name, "forum:" + f.id, forum === f.id && (screen === "home" || screen === "thread")));
+        nav.append(navButton("public", "forum:" + PUBLIC, forum === PUBLIC && (screen === "home" || screen === "thread"), unreadIn(PUBLIC)));
+        for (const f of (me && me.forums) || []) nav.append(navButton("🔒 " + f.name, "forum:" + f.id, forum === f.id && (screen === "home" || screen === "thread"), unreadIn(f.id)));
         nav.append(navButton("+ new private forum", "sheet:newForum", false));
         nav.append(navButton("+ join with a link", "sheet:join", false));
         nav.append(el("div", "nav-label", "in " + forumName(forum)));
-        for (const [id, text] of [["replies", "replies to you"], ["mine", "my posts"], ["missed", "waiting to send"]]) nav.append(navButton(text, id, screen === id));
+        for (const [id, text] of [["replies", "replies to you"], ["mine", "my posts"], ["missed", "waiting to send"]]) nav.append(navButton(text, id, screen === id, id === "replies" ? unreadIn(forum) : id === "missed" ? ((feed && feed.pending) || []).length : 0));
+        const menu = document.querySelector("#menu");
+        const dotNode = menu.querySelector(".dotbadge");
+        if (unreadIn() > 0 && !dotNode) menu.append(el("span", "dotbadge"));
+        if (unreadIn() === 0 && dotNode) dotNode.remove();
         nav.append(el("div", "nav-label", "followed domains"));
         const watch = followed();
         if (!watch.length) nav.append(el("p", "hint", "follow a #domain from home to keep it here."));
@@ -525,9 +532,15 @@
         nav.append(el("div", "nav-label", "you"));
         for (const [id, text] of [["profile", "posting identity"], ["settings", "account & settings"]]) nav.append(navButton(text, id, screen === id));
       }
-      function navButton(text, id, active) {
+      function unreadIn(id) {
+        const u = feed && feed.unread;
+        if (!u) return 0;
+        return id ? u.byForum[id] || 0 : u.total || 0;
+      }
+      function navButton(text, id, active, count) {
         const node = el("button", "nav" + (active ? " active" : ""), text);
         node.type = "button";
+        if (count) node.append(el("span", "badge", count > 99 ? "99+" : String(count)));
         node.addEventListener("click", () => {
           if (id.startsWith("domain:")) { forum = PUBLIC; domain = id.slice(7); screen = "home"; }
           else if (id.startsWith("forum:")) { const next = id.slice(6); if (next !== forum) { forum = next; feed = null; domain = ""; load(true).catch(() => {}); } screen = "home"; openId = null; }
@@ -702,6 +715,7 @@
         page.append(replyForm(topic));
         const withImages = [topic].concat(all).filter((p) => (p.media || []).some((m, i) => m.mime.startsWith("image/") && !m.preview)).map((p) => p.id);
         askPreviews(withImages);
+        markSeen(all.map((r) => r.id));
       }
       function disclosureChips(current, onPick) {
         const row = el("div", "chips");
@@ -923,6 +937,14 @@
           box.append(item);
         }
         paintSimple("replies to you", box);
+        markSeen(rows.map((r) => r.id));
+      }
+      // Seen replies stop counting as unread (kept in the account's encrypted files).
+      function markSeen(ids) {
+        const unreadIds = new Set((feed && feed.unread && feed.unread.ids) || []);
+        const fresh = ids.filter((id) => unreadIds.has(id));
+        if (!fresh.length) return;
+        post("/api/read", { ids: fresh }).then((data) => { if (feed) { feed.unread = data.unread; paint.last = ""; paint(); } }).catch(() => {});
       }
       function paintMine() {
         const rows = ((feed && feed.topics) || []).filter((t) => t.mine);
@@ -1038,7 +1060,7 @@
         if (!me) return;
         paintChrome();
         const typing = !restoring && document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== search;
-        const signature = [screen, forum, openId || "", parentId || "", domain, query, composer, !!sheet, toastText, (feed && feed.topics || []).length, (feed && feed.replies || []).length, (feed && feed.pending || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, feed && feed.previews, me.disclosure, me.policy, me.persona, me.alias, mutes.size, previewUrls.size, screenError].join("|");
+        const signature = [screen, forum, openId || "", parentId || "", domain, query, composer, !!sheet, toastText, (feed && feed.topics || []).length, (feed && feed.replies || []).length, (feed && feed.pending || []).length, feed && feed.syncing, feed && feed.archive && feed.archive.state, feed && feed.previews, me.disclosure, me.policy, me.persona, me.alias, mutes.size, previewUrls.size, screenError, unreadIn()].join("|");
         if (typing || signature === paint.last) return;
         paint.last = signature;
         page.innerHTML = "";
@@ -1140,6 +1162,17 @@
         if (scroller) scroller.scrollTop = 0;
       });
       if (history.scrollRestoration) history.scrollRestoration = "manual";
+      // When the keyboard opens the page gets shorter: keep the field being
+      // typed in, and the button under it, in view.
+      function keepFocusedInView() {
+        const field = document.activeElement;
+        if (!field || !/^(INPUT|TEXTAREA)$/.test(field.tagName)) return;
+        const form = field.closest("form");
+        const send = form && form.querySelector('button[type="submit"]');
+        (send || field).scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      window.addEventListener("resize", () => setTimeout(keepFocusedInView, 50));
+      document.addEventListener("focusin", () => setTimeout(keepFocusedInView, 300));
       drawerScrim.addEventListener("click", closeDrawer);
       let swipeX = null;
       sidebar.addEventListener("touchstart", (event) => { swipeX = event.touches[0].clientX; }, { passive: true });
