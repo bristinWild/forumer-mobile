@@ -708,6 +708,19 @@
         for (const option of ["persona", "alias", "anonymous"]) row.append(chip(option === "alias" && me && me.alias ? "as " + me.alias : option, current === option, () => onPick(option)));
         return row;
       }
+      // Chips inside a form being written in: switch the choice in place, so
+      // what was typed stays.
+      function pickInPlace(current, hintNode, onPick) {
+        const row = el("div", "chips");
+        const options = ["persona", "alias", "anonymous"];
+        const chips = options.map((option) => chip(option === "alias" && me && me.alias ? "as " + me.alias : option, current === option, () => {
+          chips.forEach((node, i) => node.classList.toggle("selected", options[i] === option));
+          hintNode.textContent = hint(option);
+          onPick(option);
+        }));
+        row.append(...chips);
+        return row;
+      }
       function hint(d) {
         if (d === "anonymous") return "a one-time key, never reused · 20-bit proof of work (about a second)";
         if (d === "alias") return me && me.alias ? "shows as " + me.alias + " · " + me.persona : "set an alias first, in posting identity";
@@ -725,10 +738,12 @@
         const error = el("p", "error", "");
         const send = el("button", "primary", "reply");
         send.type = "submit";
-        form.append(body, el("label", "", "post as"), disclosureChips(d, (option) => { replyAs = option; paint.last = ""; paint(); }), el("p", "meta", hint(d)), error, send);
+        const hintNode = el("p", "meta", hint(d));
+        let chosen = d;
+        form.append(body, el("label", "", "post as"), pickInPlace(d, hintNode, (option) => { chosen = option; replyAs = option; }), hintNode, error, send);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          await sendPost("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id, disclosure: d }, send, error, () => { screen = "thread"; parentId = topic.id; replyAs = null; paint.last = ""; paint(); });
+          await sendPost("/api/reply", { body: body.value, root: topic.id, parent: parentId || topic.id, disclosure: chosen }, send, error, () => { screen = "thread"; parentId = topic.id; replyAs = null; paint.last = ""; paint(); });
         });
         return form;
       }
@@ -765,10 +780,12 @@
         send.type = "submit";
         actions.append(button("cancel", "ghost", dismissComposer), send);
         form.append(el("h2", "", forum === PUBLIC ? "new topic" : "new topic in " + forumName(forum)), el("label", "", "title"), titleInput, el("label", "", "opening message"), body, el("label", "", "domains"), el("p", "meta", "up to 3 · type your own, comma-separated"), domains, suggestions, el("label", "", "post as"));
-        form.append(disclosureChips(d, (option) => { topicAs = option; paint.last = ""; paint(); }), el("p", "meta", hint(d)), el("p", "meta", "pictures and videos are attached in Forumer on a desktop; the phone shows their previews."), error, actions);
+        const hintNode = el("p", "meta", hint(d));
+        let chosen = d;
+        form.append(pickInPlace(d, hintNode, (option) => { chosen = option; topicAs = option; }), hintNode, el("p", "meta", "pictures and videos are attached in Forumer on a desktop; the phone shows their previews."), error, actions);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          await sendPost("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value, disclosure: d }, send, error, () => {
+          await sendPost("/api/topic", { title: titleInput.value, body: body.value, domains: domains.value, disclosure: chosen }, send, error, () => {
             topicAs = null;
             if (history.state && history.state.composer && history.state.depth > 0) history.back();
             else { composer = false; screen = "home"; paint.last = ""; paint(); }
@@ -910,7 +927,7 @@
       function paintMine() {
         const rows = ((feed && feed.topics) || []).filter((t) => t.mine);
         const box = el("div");
-        if (!rows.length) box.append(el("p", "empty", "nothing yet. topics you start in " + forumName(forum) + " collect here. anonymous posts aren't listed: their keys are never kept."));
+        if (!rows.length) box.append(el("p", "empty", "nothing yet. topics you start in " + forumName(forum) + " collect here, anonymous ones too (on this phone)."));
         for (const topic of rows) box.append(topicButton(topic));
         paintSimple("my posts", box);
       }

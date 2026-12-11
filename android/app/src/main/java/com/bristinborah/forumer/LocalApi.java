@@ -2,10 +2,8 @@ package com.bristinborah.forumer;
 
 import android.app.Activity;
 import android.content.ClipData;
-import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.os.Build;
 import android.os.PersistableBundle;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -35,8 +33,8 @@ public final class LocalApi {
     }
 
     // Invite links are a private forum's key. Android 13+ shows copied text in
-    // a preview unless it is marked sensitive; Qt's and the WebView's clipboard
-    // can't mark it, so the page copies through here.
+    // a preview unless it is marked sensitive; the WebView's clipboard can't
+    // mark it, so the page copies through here.
     @JavascriptInterface
     public void copy(String text, boolean sensitive) {
         if (text == null || text.length() > 4096) return;
@@ -45,12 +43,10 @@ public final class LocalApi {
             if (clipboard == null) return;
             ClipData clip = ClipData.newPlainText("Forumer", text);
             if (sensitive) {
+                // ClipDescription.EXTRA_IS_SENSITIVE (API 33); older versions
+                // ignore it, and some keyboards honour the same key before 33.
                 PersistableBundle extras = new PersistableBundle();
-                if (Build.VERSION.SDK_INT >= 33) {
-                    extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
-                } else {
-                    extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                }
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
                 clip.getDescription().setExtras(extras);
             }
             clipboard.setPrimaryClip(clip);

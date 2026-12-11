@@ -167,8 +167,10 @@ const knownAuthors = new Set<string>();
 const arrivals = new Map<string, { kind: ForumerPost["kind"]; at: number }[]>();
 // What this phone sent per persona in the last hour (flood.h layer 4).
 const personaHits = new Map<string, { kind: ForumerPost["kind"]; at: number }[]>();
-// This account's persona keys (public), to mark its own posts.
+// This account's persona keys (public), and the posts it wrote on this phone
+// (anonymous posts use one-time keys), to mark its own posts.
 let ownKeySet = new Set<string>();
+let ownPostIds = new Set<string>();
 let lastContactMs = 0;
 
 class Bucket {
@@ -210,6 +212,11 @@ export function knownKeys(): string[] {
 /** This account's persona keys, to mark its own posts. */
 export function setOwnKeys(keys: string[]) {
   ownKeySet = new Set(keys);
+}
+
+/** Posts this account wrote, kept in its encrypted files. */
+export function setOwnPosts(ids: Iterable<string>) {
+  ownPostIds = new Set(ids);
 }
 
 /** Held author keys that are this account's personas. */
@@ -850,7 +857,7 @@ function feedFields(forum: Forum, post: ForumerPost) {
   return {
     author: authorDisplay(post),
     persona: post.disclosure === "anonymous" ? "" : fingerprint(post.publicKey),
-    mine: ownKeySet.has(keyHex(post.publicKey)),
+    mine: ownKeySet.has(keyHex(post.publicKey)) || ownPostIds.has(post.id),
     media: feedMedia(forum, post),
   };
 }

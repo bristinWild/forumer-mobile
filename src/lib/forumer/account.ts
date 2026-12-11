@@ -97,11 +97,13 @@ export function finishRestore(): Me {
   return me(call("session.finishRestore"));
 }
 
-export function loadPrivate(name: "mutes" | "read"): string {
+export type PrivateFile = "mutes" | "read" | "own";
+
+export function loadPrivate(name: PrivateFile): string {
   return String(call("session.loadPrivate", { name }).text ?? "");
 }
 
-export function savePrivate(name: "mutes" | "read", text: string): void {
+export function savePrivate(name: PrivateFile, text: string): void {
   call("session.savePrivate", { name, text });
 }
 

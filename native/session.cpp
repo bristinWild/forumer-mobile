@@ -66,8 +66,10 @@ constexpr int kAnonymousPowBits = 20;
 constexpr const char* kPublicForum = "public";
 
 // Private files of an account the page may read and write (AccountStore
-// savePrivate): which personas are muted, which replies were read.
-const std::set<std::string> kPageFiles = {"mutes", "read"};
+// savePrivate): which personas are muted, which replies were read, and which
+// posts this account wrote (anonymous ones have one-time keys, so only this
+// list says they are ours).
+const std::set<std::string> kPageFiles = {"mutes", "read", "own"};
 
 struct Session {
     std::mutex lock;

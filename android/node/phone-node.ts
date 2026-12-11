@@ -47,6 +47,7 @@ import {
   publishSigned,
   restorePosts,
   setOwnKeys,
+  setOwnPosts,
   setPrivateForums,
   snapshotPosts,
   startForumSync,
@@ -106,9 +107,34 @@ function saveSnapshot() {
 
 let notedOwn = new Set<string>();
 let restoreFinishAt = 0;
+// Ids of posts this account wrote on this phone, newest last (account file "own").
+let ownPosts: string[] = [];
+const OWN_POSTS_LIMIT = 5_000;
+
+function loadOwnPosts() {
+  try {
+    const parsed = JSON.parse(loadPrivate("own") || "[]") as unknown;
+    ownPosts = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && /^[0-9a-f]{32}$/.test(id)) : [];
+  } catch {
+    ownPosts = [];
+  }
+  setOwnPosts(ownPosts);
+}
+
+function noteOwnPost(id: string) {
+  ownPosts.push(id);
+  if (ownPosts.length > OWN_POSTS_LIMIT) ownPosts = ownPosts.slice(-OWN_POSTS_LIMIT);
+  setOwnPosts(ownPosts);
+  try {
+    savePrivate("own", JSON.stringify(ownPosts));
+  } catch (error) {
+    console.error("Forumer could not save the list of own posts", error instanceof Error ? error.message : "");
+  }
+}
 
 function afterUnlock(me: Me): Me {
   setOwnKeys(ownKeys());
+  loadOwnPosts();
   setPrivateForums(me.forums);
   notedOwn = new Set();
   restoreFinishAt = 0;
@@ -117,6 +143,8 @@ function afterUnlock(me: Me): Me {
 
 function afterLock() {
   setOwnKeys([]);
+  ownPosts = [];
+  setOwnPosts([]);
   setPrivateForums([]);
   notedOwn = new Set();
 }
@@ -351,6 +379,7 @@ const postRoutes: Record<string, Route> = {
       knownKeys: knownKeys(),
       evenWhileRestoring: body.evenWhileRestoring === true,
     });
+    noteOwnPost(signed.id);
     return publishSigned(forum, signed.post, signed.wire);
   },
   "/api/reply": async (body) => {
@@ -367,6 +396,7 @@ const postRoutes: Record<string, Route> = {
       knownKeys: knownKeys(),
       evenWhileRestoring: body.evenWhileRestoring === true,
     });
+    noteOwnPost(signed.id);
     return publishSigned(forum, signed.post, signed.wire);
   },
 };
