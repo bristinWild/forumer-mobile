@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(forumermobile)
+project(forumer_android)
 
 include_directories(${CMAKE_SOURCE_DIR}/libnode/include/node)
 

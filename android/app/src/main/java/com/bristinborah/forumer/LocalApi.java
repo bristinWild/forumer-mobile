@@ -1,4 +1,4 @@
-package dev.logos.forumermobile;
+package com.bristinborah.forumer;
 
 import android.app.Activity;
 import android.content.ClipData;

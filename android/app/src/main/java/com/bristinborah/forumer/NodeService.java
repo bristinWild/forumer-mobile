@@ -1,4 +1,4 @@
-package dev.logos.forumermobile;
+package com.bristinborah.forumer;
 
 import android.app.Service;
 import android.content.Intent;

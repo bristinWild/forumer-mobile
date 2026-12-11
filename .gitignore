@@ -54,6 +54,7 @@ next-env.d.ts
 *.jks
 /android/ForumerMobile.apk
 /android/LogosForumer.apk
+/android/Forumer-*.apk
 
 # Phone link written by npm run dev
 /.phone-origin

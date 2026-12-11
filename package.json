@@ -1,6 +1,6 @@
 {
-  "name": "forumermobile",
-  "version": "0.1.0",
+  "name": "forumer-android",
+  "version": "0.17.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
