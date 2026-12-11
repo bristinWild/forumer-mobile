@@ -18,8 +18,10 @@
 // ever sees is the recovery phrase, once, right after creating an account,
 // and a forum's invite link when the user asks to share it.
 //
-// Every call takes the session lock: Node calls the engine from its worker
-// pool (callAsync), and unlock / mining can take seconds.
+// Node calls the engine from its main thread (call) and its worker pool
+// (callAsync). Every call takes the session lock, but the slow parts -
+// Argon2id when unlocking, mining proof-of-work - run outside it, so opening
+// a private forum's message on the main thread never waits seconds for them.
 
 #include "bridge_internal.h"
 
@@ -173,14 +175,23 @@ std::string open(Session& s, const json& req) {
     return succeed(accountsJson(s));
 }
 
+// The store, once open, is never replaced; its calls read and write files and
+// keep no secrets, so the slow ones run without the session lock.
+forumer::AccountStore* storeOf(Session& s) {
+    std::lock_guard<std::mutex> guard(s.lock);
+    return s.store ? &*s.store : nullptr;
+}
+
 std::string create(Session& s, json& req) {
-    if (!s.store) return fail("Accounts are not open yet.", 503);
+    forumer::AccountStore* store = storeOf(s);
+    if (!store) return fail("Accounts are not open yet.", 503);
     std::string password = takeString(req, "password");
     const std::string label = req.value("label", "");
     std::string phrase;
-    auto result = s.store->create(label.empty() ? "Main" : label, password, phrase);
+    auto result = store->create(label.empty() ? "Main" : label, password, phrase);
     wipeString(password);
     if (!result.ok()) return fail(result.error);
+    std::lock_guard<std::mutex> guard(s.lock);
     s.account = std::move(result.account);
     // Shown once by the page, then forgotten there too.
     json out{{"phrase", phrase}};
@@ -189,30 +200,34 @@ std::string create(Session& s, json& req) {
 }
 
 std::string unlock(Session& s, json& req) {
-    if (!s.store) return fail("Accounts are not open yet.", 503);
+    forumer::AccountStore* store = storeOf(s);
+    if (!store) return fail("Accounts are not open yet.", 503);
     std::string password = takeString(req, "password");
     const std::string id = req.value("id", "");
-    auto result = s.store->unlock(id, password);
+    auto result = store->unlock(id, password);
     wipeString(password);
     if (!result.ok()) return fail(result.error, 403);
+    std::lock_guard<std::mutex> guard(s.lock);
     s.store->select(id);
     s.account = std::move(result.account);
     return withMe(s);
 }
 
 std::string restore(Session& s, json& req) {
-    if (!s.store) return fail("Accounts are not open yet.", 503);
+    forumer::AccountStore* store = storeOf(s);
+    if (!store) return fail("Accounts are not open yet.", 503);
     std::string phrase = takeString(req, "phrase");
     std::string password = takeString(req, "password");
     const std::string label = req.value("label", "");
     // Recover the persona counter from the authors this phone already holds.
     // More turn up as history arrives (noteKeys).
     const std::set<Bytes> known = keySet(req, "knownKeys");
-    auto result = s.store->restore(phrase, label.empty() ? "Main" : label, password,
-                                   [&known](const Bytes& pk) { return known.count(pk) > 0; });
+    auto result = store->restore(phrase, label.empty() ? "Main" : label, password,
+                                 [&known](const Bytes& pk) { return known.count(pk) > 0; });
     forumer::mnemonic::wipe(phrase);
     wipeString(password);
     if (!result.ok()) return fail(result.error);
+    std::lock_guard<std::mutex> guard(s.lock);
     s.account = std::move(result.account);
     return withMe(s);
 }
@@ -223,13 +238,21 @@ std::string lockAccount(Session& s) {
 }
 
 std::string changePassword(Session& s, json& req) {
-    if (!s.store || !s.account) return fail("Unlock an account first.", 401);
+    forumer::AccountStore* store = storeOf(s);
+    std::string id;
+    {
+        std::lock_guard<std::mutex> guard(s.lock);
+        if (!store || !s.account) return fail("Unlock an account first.", 401);
+        id = s.account->state().id;
+    }
     std::string oldPassword = takeString(req, "oldPassword");
     std::string newPassword = takeString(req, "newPassword");
-    const std::string error = s.store->changePassword(s.account->state().id, oldPassword, newPassword);
+    const std::string error = store->changePassword(id, oldPassword, newPassword);
     wipeString(oldPassword);
     wipeString(newPassword);
     if (!error.empty()) return fail(error);
+    std::lock_guard<std::mutex> guard(s.lock);
+    if (!s.account) return fail("Unlock an account first.", 401);
     return withMe(s);
 }
 
@@ -339,6 +362,7 @@ std::string savePrivate(Session& s, const json& req) {
 // ── Signing ─────────────────────────────────────────────────────────────────
 
 std::string sign(Session& s, const json& req) {
+    std::unique_lock<std::mutex> guard(s.lock);
     if (!s.account) return fail("Unlock an account first.", 401);
     if (s.account->restorePending() && !req.value("evenWhileRestoring", false)) {
         return fail("This account is still being restored: posting waits until its history has arrived.", 409);
@@ -399,6 +423,9 @@ std::string sign(Session& s, const json& req) {
                         ? kAnonymousPowBits
                         : fresh ? std::max(kPowBits, forumer::flood::kPriorityPowBits) : kPowBits;
 
+    json me = meJson(*s.account);
+    // Mining takes from a fraction of a second to many seconds: not under the lock.
+    guard.unlock();
     post::Error error = post::Error::None;
     auto signedPost = post::sign(std::move(draft), persona, disclosure, alias, pow, &error);
     if (!signedPost) return fail(post::describe(error));
@@ -410,7 +437,7 @@ std::string sign(Session& s, const json& req) {
                         {"wireBase64", b64(wire)},
                         {"author", signedPost->authorDisplay()},
                         {"id", signedPost->id},
-                        {"me", meJson(*s.account)}});
+                        {"me", me}});
 }
 
 // ── Private forums ──────────────────────────────────────────────────────────
@@ -524,15 +551,17 @@ std::optional<std::string> sessionCall(const std::string& op, const json& constR
     if (op.rfind("session.", 0) != 0) return std::nullopt;
     json req = constReq;  // copied so secrets can be wiped from it
     Session& s = session();
-    std::lock_guard<std::mutex> guard(s.lock);
     const std::string name = op.substr(8);
-    if (name == "open") return open(s, req);
-    if (name == "accounts") return succeed(accountsJson(s));
+    // These take the lock themselves, around the parts that are quick.
     if (name == "create") return create(s, req);
     if (name == "unlock") return unlock(s, req);
     if (name == "restore") return restore(s, req);
-    if (name == "lock") return lockAccount(s);
     if (name == "changePassword") return changePassword(s, req);
+    if (name == "sign") return sign(s, req);
+    std::lock_guard<std::mutex> guard(s.lock);
+    if (name == "open") return open(s, req);
+    if (name == "accounts") return succeed(accountsJson(s));
+    if (name == "lock") return lockAccount(s);
     if (name == "me") return s.account ? withMe(s) : fail("Unlock an account first.", 401);
     if (name == "settings") return settings(s, req);
     if (name == "rotate") return rotate(s);
@@ -542,7 +571,6 @@ std::optional<std::string> sessionCall(const std::string& op, const json& constR
     if (name == "finishRestore") return finishRestore(s);
     if (name == "loadPrivate") return loadPrivate(s, req);
     if (name == "savePrivate") return savePrivate(s, req);
-    if (name == "sign") return sign(s, req);
     if (name == "forumCreate") return forumCreate(s, req);
     if (name == "forumJoin") return forumJoin(s, req);
     if (name == "forumLeave") return forumLeave(s, req);
