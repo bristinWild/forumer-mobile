@@ -1,11 +1,56 @@
+// The phone's local server. It holds the logos.dev connection (network.ts) and
+// the unlocked Forumer account (the engine's session), and serves the page in
+// the app's WebView. It listens on 127.0.0.1 only, and every request must
+// carry the random token the app made for this launch.
+
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { setServers } from "node:dns";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
-import { authorDisplay, bytesToBase64, fingerprint, ForumerError, fromHex, publicKeyFromSeed, signPersonaReply, signPersonaTopic, type Disclosure } from "@/lib/forumer/codec";
-import { getFeed, getRelayStatus, hasAuthor, heldVersion, pendingIds, publishReply, publishTopic, restorePosts, snapshotPosts, startForumSync } from "@/lib/forumer/network";
-import { protocolConstants } from "@/lib/forumer/codec";
+import {
+  type Me,
+  accounts,
+  changePassword,
+  createAccount,
+  createForum,
+  currentAccount,
+  finishRestore,
+  followDomain,
+  forumInvite,
+  joinForum,
+  leaveForum,
+  loadPrivate,
+  lockAccount,
+  noteKeys,
+  openAccounts,
+  ownKeys,
+  restoreAccount,
+  rotatePersona,
+  savePrivate,
+  signForAccount,
+  unlockAccount,
+  updateSettings,
+} from "@/lib/forumer/account";
+import { ForumerError, FORUM, bytesToBase64, type Disclosure } from "@/lib/forumer/codec";
+import {
+  askForPreviews,
+  firstHistoryDone,
+  forgetForum,
+  getFeed,
+  getRelayStatus,
+  heldVersion,
+  knownKeys,
+  ownKeysSeen,
+  pendingIds,
+  previewOf,
+  publishSigned,
+  restorePosts,
+  setOwnKeys,
+  setPrivateForums,
+  snapshotPosts,
+  startForumSync,
+} from "@/lib/forumer/network";
 
 try {
   setServers(["8.8.8.8", "1.1.1.1"]);
@@ -18,17 +63,26 @@ const token = process.argv[2] ?? "";
 const projectDir = dirname(process.argv[1] ?? ".");
 const htmlPath = join(projectDir, "phone.html");
 const tokenReady = /^[0-9a-f]{64}$/.test(token);
-if (!tokenReady) console.error("Logos Forumer refused to start without a local access token.");
+if (!tokenReady) console.error("Forumer refused to start without a local access token.");
 
-// Outside nodejs-project, which the app replaces on every update.
-const snapshotPath = join(projectDir, "..", "forumer-posts.json");
+// Outside nodejs-project, which the app replaces on every update. Both stay in
+// the app's private files folder, which Android backup and device transfer
+// exclude (res/xml/data_extraction_rules.xml).
+const filesDir = join(projectDir, "..");
+const snapshotPath = join(filesDir, "forumer-posts.json");
+const accountsDir = join(filesDir, "forumer", "accounts");
 let savedVersion = -1;
 
 function restoreSnapshot() {
   try {
-    const parsed = JSON.parse(readFileSync(snapshotPath, "utf8")) as { posts?: unknown };
-    const wires = Array.isArray(parsed.posts) ? parsed.posts.filter((item): item is string => typeof item === "string") : [];
-    console.log(`Logos Forumer restored ${restorePosts(wires)} saved posts`);
+    const parsed = JSON.parse(readFileSync(snapshotPath, "utf8")) as { v?: unknown; posts?: unknown; forums?: unknown };
+    let restored = 0;
+    if (parsed.v === 2 && parsed.forums && typeof parsed.forums === "object") {
+      restored = restorePosts(parsed.forums as Record<string, string[]>);
+    } else if (Array.isArray(parsed.posts)) {
+      restored = restorePosts(parsed.posts.filter((item): item is string => typeof item === "string"));
+    }
+    console.log(`Forumer restored ${restored} saved posts`);
   } catch {
     return;
   }
@@ -40,13 +94,72 @@ function saveSnapshot() {
   if (version === savedVersion) return;
   try {
     const temp = snapshotPath + ".tmp";
-    writeFileSync(temp, JSON.stringify({ v: 1, savedAt: Date.now(), posts: snapshotPosts() }));
+    writeFileSync(temp, JSON.stringify({ v: 2, savedAt: Date.now(), forums: snapshotPosts() }), { mode: 0o600 });
     renameSync(temp, snapshotPath);
     savedVersion = version;
   } catch (error) {
-    console.error("Logos Forumer could not save posts", error);
+    console.error("Forumer could not save posts", error instanceof Error ? error.message : "");
   }
 }
+
+// ── The unlocked account ────────────────────────────────────────────────────
+
+let notedOwn = new Set<string>();
+let restoreFinishAt = 0;
+
+function afterUnlock(me: Me): Me {
+  setOwnKeys(ownKeys());
+  setPrivateForums(me.forums);
+  notedOwn = new Set();
+  restoreFinishAt = 0;
+  return noteOwnPosts() ?? me;
+}
+
+function afterLock() {
+  setOwnKeys([]);
+  setPrivateForums([]);
+  notedOwn = new Set();
+}
+
+// Posts by this account's personas that turned up (history after a restore,
+// or another device with the same phrase): the engine never hands those
+// personas out again.
+function noteOwnPosts(): Me | null {
+  const fresh = ownKeysSeen().filter((key) => !notedOwn.has(key));
+  if (fresh.length === 0) return null;
+  for (const key of fresh) notedOwn.add(key);
+  try {
+    const me = noteKeys(fresh);
+    setOwnKeys(ownKeys());
+    return me;
+  } catch {
+    return null;
+  }
+}
+
+// After a restore, posting waits until history has had a chance to arrive -
+// the first store answer plus a minute, as on desktop - so a persona already
+// used on another device is never handed out again.
+function tickAccount() {
+  const me = currentAccount();
+  if (!me) return;
+  noteOwnPosts();
+  if (!me.restoring) return;
+  if (!firstHistoryDone()) return;
+  if (restoreFinishAt === 0) restoreFinishAt = Date.now() + 60_000;
+  if (Date.now() >= restoreFinishAt) {
+    noteOwnPosts();
+    finishRestore();
+  }
+}
+
+function requireMe(): Me {
+  const me = currentAccount();
+  if (!me) throw new ForumerError("Unlock an account first.", 401);
+  return me;
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────
 
 function send(response: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
@@ -64,8 +177,8 @@ function readBody(request: IncomingMessage): Promise<string> {
     let size = 0;
     request.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 64_000) {
-        reject(new ForumerError("That comment is too large."));
+      if (size > 300_000) {
+        reject(new ForumerError("That is too large."));
         request.destroy();
         return;
       }
@@ -76,9 +189,31 @@ function readBody(request: IncomingMessage): Promise<string> {
   });
 }
 
-function disclosureOf(value: unknown): Disclosure {
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(await readBody(request)) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof ForumerError) throw error;
+  }
+  throw new ForumerError("That request is not readable.");
+}
+
+function text(value: unknown, what: string): string {
+  if (typeof value !== "string") throw new ForumerError(`${what} is missing.`);
+  return value;
+}
+
+function disclosureOf(value: unknown): Disclosure | undefined {
+  if (value === undefined) return undefined;
   if (value === "alias" || value === "anonymous" || value === "persona") return value;
   throw new ForumerError("Choose persona, a name, or anonymous.");
+}
+
+function forumOf(value: unknown): string {
+  if (value === undefined || value === FORUM) return FORUM;
+  if (typeof value === "string" && /^[0-9a-f]{16}$/.test(value)) return value;
+  throw new ForumerError("That is not a forum.");
 }
 
 function authorized(request: IncomingMessage): boolean {
@@ -104,6 +239,137 @@ function serveAsset(pathname: string, response: ServerResponse): boolean {
   }
   return true;
 }
+
+type Route = (body: Record<string, unknown>, url: URL) => unknown;
+
+const getRoutes: Record<string, Route> = {
+  "/api/status": () => getRelayStatus(),
+  "/api/accounts": () => accounts(),
+  "/api/me": () => ({ me: requireMe() }),
+  "/api/feed": async (_body, url) => ({
+    ...(await getFeed(url.searchParams.get("force") === "1", forumOf(url.searchParams.get("forum") ?? undefined))),
+    pending: pendingIds(),
+  }),
+  "/api/preview": (_body, url) => {
+    const jpeg = previewOf(
+      forumOf(url.searchParams.get("forum") ?? undefined),
+      url.searchParams.get("post") ?? "",
+      Number(url.searchParams.get("i") ?? "0"),
+    );
+    if (!jpeg) throw new ForumerError("That preview hasn't arrived.", 404);
+    return { jpegBase64: bytesToBase64(jpeg) };
+  },
+  "/api/forums/invite": (_body, url) => {
+    requireMe();
+    return { link: forumInvite(url.searchParams.get("id") ?? "") };
+  },
+  "/api/private": (_body, url) => {
+    requireMe();
+    const name = url.searchParams.get("name");
+    if (name !== "mutes" && name !== "read") throw new ForumerError("Not found.", 404);
+    return { text: loadPrivate(name) };
+  },
+};
+
+const postRoutes: Record<string, Route> = {
+  "/api/account/create": async (body) => {
+    const created = await createAccount(typeof body.label === "string" ? body.label : "", text(body.password, "A password"));
+    return { phrase: created.phrase, me: afterUnlock(created.me) };
+  },
+  "/api/account/unlock": async (body) => ({
+    me: afterUnlock(await unlockAccount(text(body.id, "An account"), text(body.password, "A password"))),
+  }),
+  "/api/account/restore": async (body) => ({
+    me: afterUnlock(
+      await restoreAccount(
+        text(body.phrase, "The recovery phrase"),
+        typeof body.label === "string" ? body.label : "",
+        text(body.password, "A password"),
+        knownKeys(),
+      ),
+    ),
+  }),
+  "/api/account/lock": () => {
+    const list = lockAccount();
+    afterLock();
+    return list;
+  },
+  "/api/account/password": async (body) => ({
+    me: await changePassword(text(body.oldPassword, "The current password"), text(body.newPassword, "A new password")),
+  }),
+  "/api/settings": (body) => ({
+    me: updateSettings({
+      policy: body.policy === "keep" || body.policy === "manual" || body.policy === "auto" ? body.policy : undefined,
+      disclosure: disclosureOf(body.disclosure),
+      alias: typeof body.alias === "string" ? body.alias : undefined,
+      label: typeof body.label === "string" ? body.label : undefined,
+    }),
+  }),
+  "/api/rotate": () => ({ me: rotatePersona() }),
+  "/api/follow": (body) => ({ me: followDomain(text(body.domain, "A domain"), body.on !== false) }),
+  "/api/restore/finish": () => ({ me: finishRestore() }),
+  "/api/forums/create": (body) => {
+    const made = createForum(text(body.name, "A name"));
+    setPrivateForums(made.me.forums);
+    return made;
+  },
+  "/api/forums/join": (body) => {
+    const joined = joinForum(text(body.key, "The invite"), typeof body.name === "string" ? body.name : "");
+    setPrivateForums(joined.me.forums);
+    return joined;
+  },
+  "/api/forums/leave": (body) => {
+    const id = forumOf(body.id);
+    const me = leaveForum(id);
+    setPrivateForums(me.forums);
+    forgetForum(id);
+    return { me };
+  },
+  "/api/previews": async (body) => {
+    const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+    await askForPreviews(forumOf(body.forum), ids);
+    return {};
+  },
+  "/api/private": (body) => {
+    requireMe();
+    const name = body.name;
+    if (name !== "mutes" && name !== "read") throw new ForumerError("Not found.", 404);
+    savePrivate(name, text(body.text, "The text"));
+    return {};
+  },
+  "/api/topic": async (body) => {
+    requireMe();
+    const forum = forumOf(body.forum);
+    const signed = await signForAccount({
+      kind: "post",
+      forum,
+      title: text(body.title, "A title"),
+      body: typeof body.body === "string" ? body.body : "",
+      domains: typeof body.domains === "string" ? body.domains.split(",") : [],
+      disclosure: disclosureOf(body.disclosure) ?? requireMe().disclosure,
+      timestampMs: Date.now(),
+      knownKeys: knownKeys(),
+      evenWhileRestoring: body.evenWhileRestoring === true,
+    });
+    return publishSigned(forum, signed.post, signed.wire);
+  },
+  "/api/reply": async (body) => {
+    requireMe();
+    const forum = forumOf(body.forum);
+    const signed = await signForAccount({
+      kind: "reply",
+      forum,
+      body: text(body.body, "A comment"),
+      root: text(body.root, "The topic"),
+      parent: text(body.parent, "The comment it answers"),
+      disclosure: disclosureOf(body.disclosure) ?? requireMe().disclosure,
+      timestampMs: Date.now(),
+      knownKeys: knownKeys(),
+      evenWhileRestoring: body.evenWhileRestoring === true,
+    });
+    return publishSigned(forum, signed.post, signed.wire);
+  },
+};
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -131,95 +397,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     send(response, 200, page, "text/html; charset=utf-8");
     return;
   }
-  if (request.method === "GET" && url.pathname === "/api/status") {
-    send(response, 200, await getRelayStatus());
+  const route = request.method === "GET" ? getRoutes[url.pathname] : request.method === "POST" ? postRoutes[url.pathname] : undefined;
+  if (!route) {
+    send(response, 404, { error: "Not found." });
     return;
   }
-  if (request.method === "GET" && url.pathname === "/api/feed") {
-    send(response, 200, { ...(await getFeed(url.searchParams.get("force") === "1")), pending: pendingIds() });
-    return;
-  }
-  if (request.method === "POST" && url.pathname === "/api/who") {
-    const parsed = JSON.parse(await readBody(request)) as { seed?: unknown; disclosure?: unknown; alias?: unknown; showFingerprint?: unknown };
-    if (typeof parsed.seed !== "string" || !/^[0-9a-f]{64}$/.test(parsed.seed)) {
-      throw new ForumerError("The signing key on this phone is missing.");
-    }
-    const disclosure = disclosureOf(parsed.disclosure);
-    const alias = typeof parsed.alias === "string" ? parsed.alias : "";
-    const publicKey = publicKeyFromSeed(fromHex(parsed.seed));
-    const persona = fingerprint(publicKey);
-    const author = authorDisplay({
-      publicKey,
-      disclosure,
-      alias,
-      showFingerprint: disclosure !== "anonymous",
-    });
-    send(response, 200, { author, persona });
-    return;
-  }
-  if (request.method === "POST" && (url.pathname === "/api/reply" || url.pathname === "/api/topic")) {
-    const parsed = JSON.parse(await readBody(request)) as {
-      title?: unknown;
-      body?: unknown;
-      domains?: unknown;
-      root?: unknown;
-      parent?: unknown;
-      seed?: unknown;
-      disclosure?: unknown;
-      alias?: unknown;
-      showFingerprint?: unknown;
-    };
-    if (typeof parsed.seed !== "string" || !/^[0-9a-f]{64}$/.test(parsed.seed)) {
-      throw new ForumerError("The signing key on this phone is missing.");
-    }
-    const disclosure = disclosureOf(parsed.disclosure);
-    const alias = typeof parsed.alias === "string" ? parsed.alias : "";
-    const showFingerprint = disclosure === "persona" ? true : disclosure === "alias" ? parsed.showFingerprint !== false : false;
-    const seed = fromHex(parsed.seed);
-    // A key's first post is mined a little harder so peers take it in the
-    // lane they keep for costlier new keys (Forumer 0.2.4). Anonymous posts
-    // use a one-time key and already carry more work.
-    const powBits =
-      disclosure === "anonymous" || hasAuthor(publicKeyFromSeed(seed))
-        ? undefined
-        : Math.max(protocolConstants().powPersona, protocolConstants().powPriority);
-    if (url.pathname === "/api/topic") {
-      if (typeof parsed.title !== "string") throw new ForumerError("A topic needs a title.");
-      const domains = typeof parsed.domains === "string" ? parsed.domains.split(",") : [];
-      const signed = await signPersonaTopic({
-        title: parsed.title,
-        body: typeof parsed.body === "string" ? parsed.body : "",
-        domains,
-        timestampMs: Date.now(),
-        seed,
-        disclosure,
-        alias,
-        showFingerprint,
-        powBits,
-        yieldEvery: 4_000,
-      });
-      send(response, 200, await publishTopic(bytesToBase64(signed.wire)));
-      return;
-    }
-    if (typeof parsed.body !== "string" || typeof parsed.root !== "string" || typeof parsed.parent !== "string") {
-      throw new ForumerError("A comment needs a topic and some text.");
-    }
-    const signed = await signPersonaReply({
-      body: parsed.body,
-      root: parsed.root,
-      parent: parsed.parent,
-      timestampMs: Date.now(),
-      seed,
-      disclosure,
-      alias,
-      showFingerprint,
-      powBits,
-      yieldEvery: 4_000,
-    });
-    send(response, 200, await publishReply(bytesToBase64(signed.wire)));
-    return;
-  }
-  send(response, 404, { error: "Not found." });
+  const body = request.method === "POST" ? await readJson(request) : {};
+  send(response, 200, await route(body, url));
 }
 
 const server = createServer((request, response) => {
@@ -237,14 +421,23 @@ server.on("clientError", (_error, socket) => {
 server.on("error", (error) => {
   console.error(error);
 });
-restoreSnapshot();
-setInterval(saveSnapshot, 10_000).unref?.();
-process.on("SIGTERM", () => {
-  saveSnapshot();
-  process.exit(0);
-});
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Logos Forumer listening on ${port}`);
-  void startForumSync();
+async function main() {
+  await openAccounts(accountsDir);
+  restoreSnapshot();
+  setInterval(saveSnapshot, 10_000).unref?.();
+  setInterval(tickAccount, 10_000).unref?.();
+  process.on("SIGTERM", () => {
+    saveSnapshot();
+    process.exit(0);
+  });
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`Forumer listening on ${port}`);
+    void startForumSync();
+  });
+}
+
+main().catch((error: unknown) => {
+  console.error("Forumer could not start", error instanceof Error ? error.message : "");
+  process.exit(1);
 });

@@ -37,12 +37,12 @@ type EnginePost = {
 
 const ID_HEX_LENGTH = 32;
 
-function asEnginePost(value: unknown): EnginePost {
+export function asEnginePost(value: unknown): EnginePost {
   if (!value || typeof value !== "object") throw new ForumerError("That message is not a Forumer post.");
   return value as EnginePost;
 }
 
-function postFromEngine(raw: EnginePost): ForumerPost {
+export function postFromEngine(raw: EnginePost): ForumerPost {
   return {
     version: raw.version,
     kind: raw.kind,
@@ -65,7 +65,7 @@ function postFromEngine(raw: EnginePost): ForumerPost {
   };
 }
 
-function postToEngine(post: ForumerPost): EnginePost {
+export function postToEngine(post: ForumerPost): EnginePost {
   return {
     version: post.version,
     kind: post.kind,
@@ -215,14 +215,39 @@ export function encodeRange(digest: DigestFields): Uint8Array {
   );
 }
 
+export type PreviewPart = {
+  postId: string;
+  index: number;
+  part: number;
+  parts: number;
+  signatureHex: string;
+  data: Uint8Array;
+};
+
 export type DecodedWire =
   | { type: "post"; post: ForumerPost }
-  | { type: "digest" | "range"; digest: DigestFields };
+  | { type: "digest" | "range"; digest: DigestFields }
+  | { type: "preview"; preview: PreviewPart }
+  | { type: "mask" | "mhere"; cid: string };
 
 export function decodePayload(bytes: Uint8Array): DecodedWire | null {
   try {
     const result = call("decode", { wireBase64: bytesToBase64(bytes) });
     if (result.type === "post") return { type: "post", post: postFromEngine(asEnginePost(result.post)) };
+    if (result.type === "preview") {
+      return {
+        type: "preview",
+        preview: {
+          postId: String(result.postId),
+          index: Number(result.index),
+          part: Number(result.part),
+          parts: Number(result.parts),
+          signatureHex: String(result.signatureHex),
+          data: base64ToBytes(String(result.dataBase64)),
+        },
+      };
+    }
+    if (result.type === "mask" || result.type === "mhere") return { type: result.type, cid: String(result.cid) };
     if (result.type === "digest" || result.type === "range") {
       return {
         type: result.type,
