@@ -97,7 +97,7 @@ export function finishRestore(): Me {
   return me(call("session.finishRestore"));
 }
 
-export type PrivateFile = "mutes" | "read" | "own";
+export type PrivateFile = "mutes" | "read" | "own" | "media";
 
 export function loadPrivate(name: PrivateFile): string {
   return String(call("session.loadPrivate", { name }).text ?? "");
@@ -107,7 +107,17 @@ export function savePrivate(name: PrivateFile, text: string): void {
   call("session.savePrivate", { name, text });
 }
 
-export type SignedForNetwork = { post: ForumerPost; wire: Uint8Array; id: string; author: string; me: Me };
+export type MediaRefInput = { cid: string; mime: string; size: number; sha256: string };
+
+export type SignedForNetwork = {
+  post: ForumerPost;
+  wire: Uint8Array;
+  id: string;
+  author: string;
+  me: Me;
+  /** Each picture's preview, sealed and signed, in the pieces it is sent as. */
+  previewWires: { index: number; parts: Uint8Array[] }[];
+};
 
 export async function signForAccount(input: {
   kind: "post" | "reply";
@@ -121,9 +131,18 @@ export async function signForAccount(input: {
   timestampMs: number;
   knownKeys: string[];
   evenWhileRestoring?: boolean;
+  media?: MediaRefInput[];
+  previews?: { index: number; jpegBase64: string }[];
 }): Promise<SignedForNetwork> {
   const result = await callAsync("session.sign", input);
+  const previewWires = Array.isArray(result.previewWires)
+    ? (result.previewWires as { index: number; parts: string[] }[]).map((w) => ({
+        index: Number(w.index),
+        parts: (Array.isArray(w.parts) ? w.parts : []).map((p) => base64ToBytes(String(p))),
+      }))
+    : [];
   return {
+    previewWires,
     post: postFromEngine(asEnginePost(result.post)),
     wire: base64ToBytes(String(result.wireBase64)),
     id: String(result.id),
@@ -182,6 +201,26 @@ export function openPreview(post: ForumerPost, index: number, blob: Uint8Array, 
 export function mediaAskWire(cid: string): Uint8Array | null {
   try {
     return base64ToBytes(String(call("session.mediaAsk", { cid }).wireBase64));
+  } catch {
+    return null;
+  }
+}
+
+/** Seal a picture or video (a file) for upload; the blob is written to outPath. */
+export async function sealMedia(forum: string, mime: string, inPath: string, outPath: string): Promise<{ size: number; sha256: string; blobSize: number }> {
+  const result = await callAsync("session.mediaSeal", { forum, mime, inPath, outPath });
+  return { size: Number(result.size), sha256: String(result.sha256), blobSize: Number(result.blobSize) };
+}
+
+/** Open a blob fetched for attachment `index` of a post; the file is written to outPath. */
+export async function openMedia(post: ForumerPost, index: number, inPath: string, outPath: string): Promise<{ mime: string; size: number }> {
+  const result = await callAsync("session.mediaOpen", { post: postToEngine(post), index, inPath, outPath });
+  return { mime: String(result.mime), size: Number(result.size) };
+}
+
+export function mediaHereWire(cid: string, peer: string, addrs: string[]): Uint8Array | null {
+  try {
+    return base64ToBytes(String(call("session.mediaHere", { cid, peer, addrs }).wireBase64));
   } catch {
     return null;
   }

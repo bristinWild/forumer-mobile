@@ -228,7 +228,8 @@ export type DecodedWire =
   | { type: "post"; post: ForumerPost }
   | { type: "digest" | "range"; digest: DigestFields }
   | { type: "preview"; preview: PreviewPart }
-  | { type: "mask" | "mhere"; cid: string };
+  | { type: "mask"; cid: string }
+  | { type: "mhere"; cid: string; peer: string; addrs: string[] };
 
 export function decodePayload(bytes: Uint8Array): DecodedWire | null {
   try {
@@ -247,7 +248,11 @@ export function decodePayload(bytes: Uint8Array): DecodedWire | null {
         },
       };
     }
-    if (result.type === "mask" || result.type === "mhere") return { type: result.type, cid: String(result.cid) };
+    if (result.type === "mask") return { type: "mask", cid: String(result.cid) };
+    if (result.type === "mhere") {
+      const addrs = Array.isArray(result.addrs) ? result.addrs.filter((a): a is string => typeof a === "string") : [];
+      return { type: "mhere", cid: String(result.cid), peer: String(result.peer ?? ""), addrs: addrs.slice(0, 8) };
+    }
     if (result.type === "digest" || result.type === "range") {
       return {
         type: result.type,

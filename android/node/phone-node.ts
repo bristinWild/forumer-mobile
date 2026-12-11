@@ -5,7 +5,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { setServers } from "node:dns";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createReadStream, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import {
@@ -33,6 +33,22 @@ import {
   updateSettings,
 } from "@/lib/forumer/account";
 import { ForumerError, FORUM, bytesToBase64, type Disclosure } from "@/lib/forumer/codec";
+import {
+  MAX_VIDEO_BYTES,
+  attach,
+  attachPreview,
+  attachmentState,
+  forgetMediaAccount,
+  initMedia,
+  loadOwnMedia,
+  mediaFile,
+  mediaForPost,
+  mediaState,
+  postedWithMedia,
+  removeAttachment,
+  startMediaFetch,
+  storageStatus,
+} from "@/lib/forumer/media";
 import {
   askForPreviews,
   firstHistoryDone,
@@ -139,6 +155,7 @@ function afterUnlock(me: Me): Me {
   loadOwnPosts();
   loadReadReplies();
   setPrivateForums(me.forums);
+  loadOwnMedia();
   notedOwn = new Set();
   restoreFinishAt = 0;
   return noteOwnPosts() ?? me;
@@ -188,6 +205,7 @@ function unread(): { total: number; byForum: Record<string, number>; ids: string
 }
 
 function afterLock() {
+  forgetMediaAccount();
   readReplies = new Set();
   setOwnKeys([]);
   ownPosts = [];
@@ -264,6 +282,41 @@ function readBody(request: IncomingMessage): Promise<string> {
   });
 }
 
+// A picture or video from the page: raw bytes, up to a video's limit.
+function readRaw(request: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new ForumerError("Videos are at most 25 MB.", 413));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+    request.on("error", reject);
+  });
+}
+
+function attachmentIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 4 || !value.every((id) => typeof id === "string" && /^[0-9a-f]{24}$/.test(id))) {
+    throw new ForumerError("Those attachments are not readable.");
+  }
+  return value as string[];
+}
+
+function mediaWhere(url: URL) {
+  return {
+    forum: forumOf(url.searchParams.get("forum") ?? undefined),
+    post: url.searchParams.get("post") ?? "",
+    index: Number(url.searchParams.get("i") ?? "0"),
+  };
+}
+
 async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
   try {
     const parsed = JSON.parse(await readBody(request)) as unknown;
@@ -335,6 +388,16 @@ const getRoutes: Record<string, Route> = {
     );
     if (!jpeg) throw new ForumerError("That preview hasn't arrived.", 404);
     return { jpegBase64: bytesToBase64(jpeg) };
+  },
+  "/api/media/status": () => storageStatus(),
+  "/api/media/state": (_body, url) => {
+    requireMe();
+    const m = mediaWhere(url);
+    return mediaState(m.forum, m.post, m.index);
+  },
+  "/api/media/attachment": (_body, url) => {
+    requireMe();
+    return attachmentState(url.searchParams.get("id") ?? "");
   },
   "/api/forums/invite": (_body, url) => {
     requireMe();
@@ -420,10 +483,27 @@ const postRoutes: Record<string, Route> = {
     savePrivate(name, text(body.text, "The text"));
     return {};
   },
+  "/api/media/fetch": (body) => {
+    requireMe();
+    return startMediaFetch(forumOf(body.forum), text(body.post, "The post"), Number(body.index ?? 0));
+  },
+  "/api/media/preview": (body) => {
+    requireMe();
+    const b64 = text(body.jpegBase64, "The preview");
+    if (b64.length > 140_000) throw new ForumerError("A preview is a JPEG of at most 96 KB.");
+    return attachPreview(text(body.id, "The attachment"), new Uint8Array(Buffer.from(b64, "base64")));
+  },
+  "/api/media/remove": (body) => {
+    requireMe();
+    removeAttachment(text(body.id, "The attachment"));
+    return {};
+  },
   "/api/topic": async (body) => {
     requireMe();
     const forum = forumOf(body.forum);
+    const ids = attachmentIds(body.attachments);
     const signed = await signForAccount({
+      ...mediaForPost(forum, ids),
       kind: "post",
       forum,
       title: text(body.title, "A title"),
@@ -435,12 +515,16 @@ const postRoutes: Record<string, Route> = {
       evenWhileRestoring: body.evenWhileRestoring === true,
     });
     noteOwnPost(signed.id);
-    return publishSigned(forum, signed.post, signed.wire);
+    const sent = await publishSigned(forum, signed.post, signed.wire);
+    postedWithMedia(forum, ids, signed);
+    return sent;
   },
   "/api/reply": async (body) => {
     requireMe();
     const forum = forumOf(body.forum);
+    const ids = attachmentIds(body.attachments);
     const signed = await signForAccount({
+      ...mediaForPost(forum, ids),
       kind: "reply",
       forum,
       body: text(body.body, "A comment"),
@@ -452,7 +536,9 @@ const postRoutes: Record<string, Route> = {
       evenWhileRestoring: body.evenWhileRestoring === true,
     });
     noteOwnPost(signed.id);
-    return publishSigned(forum, signed.post, signed.wire);
+    const sent = await publishSigned(forum, signed.post, signed.wire);
+    postedWithMedia(forum, ids, signed);
+    return sent;
   },
 };
 
@@ -482,6 +568,26 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     send(response, 200, page, "text/html; charset=utf-8");
     return;
   }
+  // Binary in and out: a picture or video to attach, and an opened one.
+  if (request.method === "POST" && url.pathname === "/api/media/attach") {
+    requireMe();
+    const bytes = await readRaw(request, MAX_VIDEO_BYTES + 1);
+    send(response, 200, attach(forumOf(url.searchParams.get("forum") ?? undefined), new Uint8Array(bytes)));
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/api/media/file") {
+    requireMe();
+    const m = mediaWhere(url);
+    const file = mediaFile(m.forum, m.post, m.index);
+    response.writeHead(200, {
+      "content-type": file.mime,
+      "content-length": String(statSync(file.path).size),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
+    createReadStream(file.path).pipe(response);
+    return;
+  }
   const route = request.method === "GET" ? getRoutes[url.pathname] : request.method === "POST" ? postRoutes[url.pathname] : undefined;
   if (!route) {
     send(response, 404, { error: "Not found." });
@@ -509,6 +615,7 @@ server.on("error", (error) => {
 
 async function main() {
   await openAccounts(accountsDir);
+  initMedia(filesDir);
   restoreSnapshot();
   setInterval(saveSnapshot, 10_000).unref?.();
   setInterval(tickAccount, 10_000).unref?.();

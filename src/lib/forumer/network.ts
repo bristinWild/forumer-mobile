@@ -652,7 +652,15 @@ function acceptWire(forum: Forum, received: Uint8Array, live: boolean) {
     previewPart(forum, decoded.preview);
     return;
   }
-  // Image-holder questions and answers are for storage nodes; the phone has none.
+  // Who holds a picture or video (sync.h mask / mhere): for the storage node.
+  if (decoded.type === "mask") {
+    if (live) mediaHooks.onAsk(forum.id, decoded.cid);
+    return;
+  }
+  if (decoded.type === "mhere") {
+    if (live) mediaHooks.onHere(forum.id, { cid: decoded.cid, peer: decoded.peer, addrs: decoded.addrs });
+    return;
+  }
   if (decoded.type !== "digest" && decoded.type !== "range") return;
   if (!live) return;
   const ranged = decoded.type === "range";
@@ -664,12 +672,46 @@ function acceptWire(forum: Forum, received: Uint8Array, live: boolean) {
     .catch(() => undefined);
 }
 
+// ── Pictures and videos ─────────────────────────────────────────────────────
+//
+// The storage node (media.ts) answers who holds what; it registers here.
+
+export type HolderHint = { cid: string; peer: string; addrs: string[] };
+type MediaHooks = { onAsk: (forum: string, cid: string) => void; onHere: (forum: string, hint: HolderHint) => void };
+const mediaHooks: MediaHooks = { onAsk: () => undefined, onHere: () => undefined };
+
+export function setMediaHooks(hooks: MediaHooks) {
+  mediaHooks.onAsk = hooks.onAsk;
+  mediaHooks.onHere = hooks.onHere;
+}
+
+/** A post this phone holds, for opening its pictures. */
+export function heldPost(forumId: string, postId: string): ForumerPost | null {
+  return forums.get(forumId)?.held.get(postId) ?? null;
+}
+
+/**
+ * Send messages that aren't posts on a forum's topic: holder questions and
+ * answers, and previews. `sealed` says the engine already sealed them for a
+ * private forum (previews); otherwise they are sealed here. Best effort.
+ */
+export async function sendOnForum(forumId: string, payloads: Uint8Array[], sealed = false): Promise<boolean> {
+  const forum = forumOf(forumId);
+  const waku = await node();
+  let all = true;
+  for (const payload of payloads) {
+    const ok = await publishBytes(waku, forum, sealed ? payload : forWire(forum, payload)).catch(() => false);
+    all = all && ok;
+  }
+  return all;
+}
+
 // ── Image previews ──────────────────────────────────────────────────────────
 //
 // A small JPEG of each image travels over Delivery right after its post
 // (sync.h "mprev"), in up to four pieces, signed by the post's author and
-// sealed for the image. The phone has no storage node, so previews are all it
-// shows; a full image or a video opens in Forumer on a desktop.
+// sealed for the image. They show at once; the full picture comes from a
+// storage node when it's opened.
 
 type Assembly = { signatureHex: string; pieces: (Uint8Array | null)[]; firstMs: number };
 type Waiting = { forum: string; postId: string; index: number; blob: Uint8Array; signatureHex: string; at: number };
@@ -738,6 +780,16 @@ function previewsForPost(forum: Forum, postId: string) {
       waitingPreviews.splice(i, 1);
     }
   }
+}
+
+/** This phone's own preview of a picture it just posted. */
+export function notePreview(forumId: string, postId: string, index: number, jpeg: Uint8Array) {
+  if (previews.size >= MAX_PREVIEWS) {
+    const oldest = previews.keys().next().value;
+    if (oldest !== undefined) previews.delete(oldest);
+  }
+  previews.set(previewKey(forumId, postId, index), jpeg);
+  heldChanges += 1;
 }
 
 /** The preview JPEG of image `index` of a post, if it has arrived. */
