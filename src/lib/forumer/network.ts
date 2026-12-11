@@ -1221,8 +1221,10 @@ export async function publishSigned(
     outboxTimer = setInterval(runOutbox, 5_000);
     outboxTimer.unref?.();
   }
-  const sent = await trySend(entry);
-  return { id: post.id, author: authorDisplay(post), pending: !sent };
+  // Answer the page within a few seconds even when the network is slow; the
+  // send carries on, and the outbox retries it.
+  const sent = await Promise.race([trySend(entry), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 4_000))]);
+  return { id: post.id, author: authorDisplay(post), pending: !sent && outbox.has(post.id) };
 }
 
 // The laptop relay (src/app/api/forumer) sends public posts signed in the browser.
