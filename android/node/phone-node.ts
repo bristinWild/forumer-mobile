@@ -41,6 +41,7 @@ import {
   getRelayStatus,
   heldVersion,
   knownKeys,
+  lastSendProblem,
   ownKeysSeen,
   pendingIds,
   previewOf,
@@ -277,6 +278,7 @@ const getRoutes: Record<string, Route> = {
   "/api/feed": async (_body, url) => ({
     ...(await getFeed(url.searchParams.get("force") === "1", forumOf(url.searchParams.get("forum") ?? undefined))),
     pending: pendingIds(),
+    sendProblem: pendingIds().length ? lastSendProblem() : "",
   }),
   "/api/preview": (_body, url) => {
     const jpeg = previewOf(

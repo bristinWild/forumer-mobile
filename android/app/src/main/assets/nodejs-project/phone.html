@@ -935,7 +935,8 @@
         const ids = new Set((feed && feed.pending) || []);
         const rows = ((feed && feed.topics) || []).concat((feed && feed.replies) || []).filter((p) => ids.has(p.id));
         const box = el("div");
-        box.append(el("p", "soon", "signed posts logos.dev hasn't taken yet. the phone keeps trying while the app is open: after 5 s, then twice as long each time, up to every 5 min, for a day. peers also ask for them when they're missing."));
+        box.append(el("p", "soon", "signed posts logos.dev hasn't taken yet. the phone keeps trying while the app is open: right away, then after 5 s, then twice as long each time, up to every 5 min, for a day. a post stops showing here as soon as it reaches the network, even if that's by another peer asking for it."));
+        if (feed && feed.sendProblem) box.append(el("p", "meta", "last try: " + feed.sendProblem));
         for (const p of rows) box.append(el("p", "body", p.title || p.body || ""), el("p", "meta", (p.author || "") + " · " + ago(p.timestampMs)));
         if (!rows.length) box.append(el("p", "empty", "nothing waiting."));
         box.append(button("check now", "primary", () => load(true)));

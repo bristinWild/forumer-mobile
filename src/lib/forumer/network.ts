@@ -264,6 +264,11 @@ async function boot(): Promise<LightNode> {
     defaultBootstrap: false,
     bootstrapPeers: storePeers(),
     store: { peers: storePeers() },
+    // Send to two service nodes at once: a send counts once either takes it.
+    // js-waku's own background retry is off: it kept re-sending after we had
+    // been told the send failed, so a post arrived minutes later while the
+    // phone still showed it as sending. The outbox below retries instead.
+    lightPush: { numPeersToUse: 2, autoRetry: false },
     networkConfig: NETWORK,
     discovery: { dns: false, peerExchange: false, peerCache: false },
     // A phone's connections die quietly (Wi-Fi and mobile NAT drop idle TCP,
@@ -484,16 +489,53 @@ function forWire(forum: Forum, payload: Uint8Array): Uint8Array {
   return forum.sealed ? sealForForum(forum.id, payload) : payload;
 }
 
+// js-waku waits on a light-push stream without a deadline, so a send over a
+// dead connection could hang for minutes.
+const SEND_TIMEOUT_MS = 12_000;
+let lastSendError = "";
+
+/** Why the last send failed, for the "waiting to send" screen. */
+export function lastSendProblem(): string {
+  return lastSendError;
+}
+
 async function publishBytes(waku: LightNode, forum: Forum, bytes: Uint8Array): Promise<boolean> {
   if (!waku.lightPush) return false;
   try {
     await waitForRemotePeer(waku, [Protocols.LightPush], 4_000);
   } catch {
+    lastSendError = "no logos.dev peer offers light push right now";
     return false;
   }
   const encoder = createEncoder({ contentTopic: forum.topic, routingInfo: routing(forum), ephemeral: false });
-  const result = await waku.lightPush.send(encoder, { payload: bytes });
-  return result.successes.length > 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), SEND_TIMEOUT_MS);
+  });
+  try {
+    const result = await Promise.race([waku.lightPush.send(encoder, { payload: bytes }), timeout]);
+    if (!result) {
+      lastSendError = `no answer from logos.dev within ${SEND_TIMEOUT_MS / 1000} s`;
+      suspectConnections();
+      return false;
+    }
+    if (result.successes.length > 0) {
+      lastSendError = "";
+      return true;
+    }
+    // A node that refused or failed is hung up, so the next try goes to
+    // another one and this one is dialed fresh.
+    const reasons = new Set<string>();
+    for (const failure of result.failures) {
+      reasons.add(String(failure.error));
+      if (failure.peerId) void waku.hangUp(failure.peerId).catch(() => false);
+    }
+    lastSendError = [...reasons].join(", ") || "logos.dev did not take it";
+    console.warn("forumer send refused:", lastSendError);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function resend(waku: LightNode, forum: Forum, post: ForumerPost) {
@@ -502,7 +544,7 @@ async function resend(waku: LightNode, forum: Forum, post: ForumerPost) {
   const seen = forum.seenOnWire.get(post.id) ?? 0;
   if (Date.now() - seen < 30_000) return;
   forum.seenOnWire.set(post.id, Date.now());
-  await publishBytes(waku, forum, wire).catch(() => undefined);
+  if (await publishBytes(waku, forum, wire).catch(() => false)) delivered(post.id);
 }
 
 async function sendDigest(waku: LightNode, forum: Forum) {
@@ -531,6 +573,8 @@ async function sendRange(waku: LightNode, forum: Forum) {
 
 function answerDigest(waku: LightNode, forum: Forum, digest: DigestMessage, ranged: boolean) {
   const now = Date.now();
+  // A peer that lists one of our pending posts has it: it was sent.
+  if (outbox.size > 0) for (const id of digest.have) if (outbox.has(id)) delivered(id);
   const since = ranged ? digest.since : Math.max(digest.since, now - LIVE_WINDOW_MS);
   const until = ranged ? digest.until : 0;
   const asked = { ...digest, since, until };
@@ -562,6 +606,8 @@ function acceptWire(forum: Forum, received: Uint8Array, live: boolean) {
       try {
         verifyPost(post);
         forum.seenOnWire.set(post.id, Date.now());
+        // Our own pending post came back from the network: it was sent.
+        if (outbox.has(post.id)) delivered(post.id);
       } catch {
         // ignore
       }
@@ -1057,12 +1103,17 @@ export function restorePosts(saved: Record<string, string[]> | string[], nowMs =
 // front (not connected, rate limited); like Forumer 0.3.0 the post stays
 // pending and is retried with backoff while the app runs. Pending posts are in
 // the saved snapshot too, so after a restart peers' digests ask for them.
-type Pending = { forum: string; post: ForumerPost; bytes: Uint8Array; tries: number; nextMs: number; firstMs: number };
+type Pending = { forum: string; post: ForumerPost; bytes: Uint8Array; tries: number; nextMs: number; firstMs: number; sending: boolean };
 const outbox = new Map<string, Pending>();
 const RETRY_FIRST_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const OUTBOX_GIVE_UP_MS = 24 * 60 * 60_000;
 let outboxTimer: ReturnType<typeof setInterval> | null = null;
+
+/** A pending post reached the network (sent, echoed back, or listed by a peer). */
+function delivered(id: string) {
+  if (outbox.delete(id)) heldChanges += 1;
+}
 
 async function trySend(entry: Pending): Promise<boolean> {
   const forum = forums.get(entry.forum);
@@ -1070,20 +1121,28 @@ async function trySend(entry: Pending): Promise<boolean> {
     outbox.delete(entry.post.id);
     return false;
   }
+  // One send at a time per post: a slow one must not pile up behind the timer.
+  if (entry.sending) return false;
+  entry.sending = true;
   try {
     const waku = await node();
     if (await publishBytes(waku, forum, entry.bytes)) {
-      outbox.delete(entry.post.id);
+      delivered(entry.post.id);
       forum.seenOnWire.set(entry.post.id, Date.now());
       noteContact();
       return true;
     }
-  } catch {
-    // fall through to backoff
+  } catch (error) {
+    lastSendError = error instanceof Error && error.message ? error.message : "could not reach logos.dev";
+  } finally {
+    entry.sending = false;
   }
+  if (!outbox.has(entry.post.id)) return true; // confirmed another way meanwhile
   suspectConnections();
   entry.tries += 1;
-  entry.nextMs = Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (entry.tries - 1));
+  // Retry soon at first (a fresh connection is usually ready within seconds),
+  // then back off.
+  entry.nextMs = Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.max(0, entry.tries - 2));
   return false;
 }
 
@@ -1135,7 +1194,7 @@ export async function publishSigned(
   }
   remember(forum, post, wire);
   notePersona(author, post.kind);
-  const entry: Pending = { forum: forum.id, post, bytes: wire, tries: 0, nextMs: nowMs, firstMs: nowMs };
+  const entry: Pending = { forum: forum.id, post, bytes: wire, tries: 0, nextMs: nowMs, firstMs: nowMs, sending: false };
   outbox.set(post.id, entry);
   if (!outboxTimer) {
     outboxTimer = setInterval(runOutbox, 5_000);
