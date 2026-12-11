@@ -123,7 +123,7 @@ mkdir -p "$OUT"
 
 # The C header the engine compiles against comes from the same build; the
 # copy in include/ must match it.
-if ! diff -q "$SRC/library/generated/storage.h" "$HERE/include/generated/storage.h" >/dev/null 2>&1; then
+if ! diff -q "$SRC/library/generated/storage.h" "$HERE/include/storage.h" >/dev/null 2>&1; then
   echo "warning: the generated storage.h differs from native/storage/include: copy it over" >&2
 fi
 
