@@ -36,6 +36,18 @@ if [[ ! -f "$libnode/bin/arm64-v8a/libnode.so" || ! -f "$libnode/include/node/no
   rm -rf "$tmp"
 fi
 
+# The storage node for full pictures and videos (native/storage/). Built
+# once, 10 to 20 minutes; FORUMER_STORAGE=0 builds the app without it.
+storage_lib="$root/native/storage/lib/arm64-v8a/libstorage.so"
+if [[ "${FORUMER_STORAGE:-1}" != "0" && ! -f "$storage_lib" ]]; then
+  ANDROID_NDK_HOME="$sdk/ndk/27.2.12479018" "$root/native/storage/build-libstorage.sh"
+fi
+if [[ "${FORUMER_STORAGE:-1}" == "0" ]]; then
+  mv "$storage_lib" "$storage_lib.off" 2>/dev/null || true
+elif [[ -f "$storage_lib.off" && ! -f "$storage_lib" ]]; then
+  mv "$storage_lib.off" "$storage_lib"
+fi
+
 node "$root/android/bundle.mjs"
 python3 "$root/android/align-elf.py" "$libnode/bin/arm64-v8a/libnode.so"
 
@@ -69,5 +81,6 @@ version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' "$root/android/app/build.gra
 apk="$root/android/Forumer-$version-android-arm64.apk"
 cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$apk"
 echo "APK: $apk"
+if [[ -f "$storage_lib" ]]; then echo "Storage node: included (full pictures, videos, attaching)"; else echo "Storage node: not included (previews only)"; fi
 # The certificate fingerprint people check a copy against (README, release notes).
 keytool -printcert -jarfile "$apk" 2>/dev/null | grep -m1 'SHA256:' || true

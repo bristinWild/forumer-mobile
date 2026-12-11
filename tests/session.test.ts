@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -86,6 +86,48 @@ test("a private forum: invite link, sealed wire, and nothing readable without it
   const back = await callAsync("session.forumJoin", { key: payload.invite, name: payload.name, nowMs: Date.now() });
   assert.equal((back.forum as { id: string }).id, forum.id);
   assert.equal((back.forum as { name: string }).name, "Résumé club");
+});
+
+test("pictures: sealed for Storage, signed into a post with a preview, opened and checked", async () => {
+  const work = mkdtempSync(join(tmpdir(), "forumer-media-"));
+  try {
+    const picture = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40_000, 7)]);
+    const preview = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 3)]);
+    writeFileSync(join(work, "in.jpg"), picture);
+    const sealed = await callAsync("session.mediaSeal", { forum: "public", mime: "image/jpeg", inPath: join(work, "in.jpg"), outPath: join(work, "blob.bin") });
+    assert.equal(sealed.size, picture.length);
+    assert.equal(statSync(join(work, "blob.bin")).size, picture.length + 20);
+    await assert.rejects(callAsync("session.mediaSeal", { forum: "public", mime: "video/mp4", inPath: join(work, "in.jpg"), outPath: join(work, "x.bin") }));
+
+    const cid = "zDvZRwzmBD1NfLXJYTDQzZ6W8ZYZk2gHbNYW5wPE5mYR1wW65T7w";
+    const signed = await callAsync("session.sign", {
+      kind: "post", title: "a picture", body: "", domains: ["general"], timestampMs: Date.now(), disclosure: "anonymous", knownKeys: [],
+      media: [{ cid, mime: "image/jpeg", size: sealed.size, sha256: sealed.sha256 }],
+      previews: [{ index: 0, jpegBase64: preview.toString("base64") }],
+    });
+    const post = signed.post as { media: { cid: string }[] };
+    assert.equal(post.media[0].cid, cid);
+    const wires = signed.previewWires as { index: number; parts: string[] }[];
+    assert.equal(wires.length, 1);
+    const part = decodePayload(base64ToBytes(wires[0].parts[0]));
+    assert.ok(part && part.type === "preview");
+    const opened = await callAsync("session.previewOpen", { post: signed.post, index: 0, blobBase64: Buffer.from(part.preview.data).toString("base64"), signatureHex: part.preview.signatureHex });
+    assert.equal(Buffer.from(String(opened.jpegBase64), "base64").compare(preview), 0);
+
+    const out = await callAsync("session.mediaOpen", { post: signed.post, index: 0, inPath: join(work, "blob.bin"), outPath: join(work, "out.jpg") });
+    assert.equal(out.size, picture.length);
+    assert.equal(readFileSync(join(work, "out.jpg")).compare(picture), 0);
+    // A different blob is refused.
+    writeFileSync(join(work, "bad.bin"), Buffer.alloc(picture.length + 20, 1));
+    await assert.rejects(callAsync("session.mediaOpen", { post: signed.post, index: 0, inPath: join(work, "bad.bin"), outPath: join(work, "bad.jpg") }));
+
+    const here = await callAsync("session.mediaHere", { cid, peer: "16Uiu2HAkwKDNfgyycaPUAabVaFw2YX5tCiuwZU2DA8MiqvVqQ2SM", addrs: ["/ip4/192.168.1.5/tcp/40010"] });
+    const hint = decodePayload(base64ToBytes(String(here.wireBase64)));
+    assert.ok(hint && hint.type === "mhere");
+    assert.deepEqual(hint.addrs, ["/ip4/192.168.1.5/tcp/40010"]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test("locks, refuses a wrong password, and unlocks again", async () => {

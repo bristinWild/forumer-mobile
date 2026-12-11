@@ -31,6 +31,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -65,11 +67,12 @@ constexpr int kPowBits = 16;
 constexpr int kAnonymousPowBits = 20;
 constexpr const char* kPublicForum = "public";
 
-// Private files of an account the page may read and write (AccountStore
-// savePrivate): which personas are muted, which replies were read, and which
+// Private files of an account Node may read and write (AccountStore
+// savePrivate): which personas are muted, which replies were read, which
 // posts this account wrote (anonymous ones have one-time keys, so only this
-// list says they are ours).
-const std::set<std::string> kPageFiles = {"mutes", "read", "own"};
+// list says they are ours), and which pictures and videos it posted (so the
+// phone can say it holds them).
+const std::set<std::string> kPageFiles = {"mutes", "read", "own", "media"};
 
 struct Session {
     std::mutex lock;
@@ -392,6 +395,32 @@ std::string sign(Session& s, const json& req) {
             if (domain.is_string()) draft.domains.push_back(domain.get<std::string>());
         }
     }
+    // Pictures and videos travel by reference: each was sealed (mediaSeal)
+    // and put into Storage before the post is signed.
+    if (req.contains("media") && req["media"].is_array()) {
+        for (const auto& item : req["media"]) {
+            if (!item.is_object()) return fail("That attachment is not readable.");
+            post::MediaRef ref;
+            ref.cid = item.value("cid", "");
+            ref.mime = item.value("mime", "");
+            ref.size = item.value("size", static_cast<uint64_t>(0));
+            ref.sha256 = item.value("sha256", "");
+            if (!media::usable(ref)) return fail("That attachment is not one Forumer can send.");
+            draft.media.push_back(std::move(ref));
+        }
+        if (draft.media.size() > media::kMaxPerPost) return fail("A post carries at most four pictures or one video.");
+    }
+    // Small JPEGs of the pictures, sent over Delivery right after the post.
+    std::map<size_t, Bytes> previewJpegs;
+    if (req.contains("previews") && req["previews"].is_array()) {
+        for (const auto& item : req["previews"]) {
+            const size_t index = item.value("index", static_cast<size_t>(0));
+            std::vector<uint8_t> jpeg;
+            if (index >= draft.media.size() || !unb64(item.value("jpegBase64", ""), jpeg)) continue;
+            if (jpeg.empty() || jpeg.size() > media::kMaxPreviewBytes) continue;
+            previewJpegs[index] = Bytes(jpeg.begin(), jpeg.end());
+        }
+    }
     if (draft.kind == post::Kind::Post) {
         draft.domains = post::normalizeDomains(draft.domains);
         if (draft.domains.empty()) draft.domains = {"general"};
@@ -435,8 +464,23 @@ std::string sign(Session& s, const json& req) {
     if (wire.size() > sync::kMaxPayload) return fail("The signed post is too large.");
     // In a private forum everything on the wire is sealed with the forum's key.
     if (pf) wire = forums::sealWire(*pf, wire);
+    // Previews are sealed for their picture and signed by the post's own key
+    // (for an anonymous post, the one-time key, which is gone after this).
+    json previewWires = json::array();
+    for (const auto& [index, jpeg] : previewJpegs) {
+        if (index >= signedPost->content.media.size()) continue;
+        auto blob = media::sealPreview(jpeg, signedPost->content.media[index], pf ? &pf->key : nullptr);
+        if (!blob) continue;
+        const Bytes sig = persona.sign(media::previewMessage(signedPost->id, index, *blob));
+        json parts = json::array();
+        for (auto& part : sync::encodePreview(signedPost->id, static_cast<uint32_t>(index), *blob, sig)) {
+            parts.push_back(b64(pf ? forums::sealWire(*pf, part) : part));
+        }
+        previewWires.push_back(json{{"index", index}, {"parts", parts}});
+    }
     return succeed(json{{"post", postJson(*signedPost)},
                         {"wireBase64", b64(wire)},
+                        {"previewWires", previewWires},
                         {"author", signedPost->authorDisplay()},
                         {"id", signedPost->id},
                         {"me", me}});
@@ -541,6 +585,96 @@ std::string previewOpen(Session& s, const json& req) {
     return succeed(json{{"jpegBase64", b64(*jpeg)}});
 }
 
+// Files the page hands over are read and written here, not passed through
+// JSON: a video is up to 25 MB.
+std::optional<Bytes> readFile(const std::string& path, size_t limit) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size > limit) return std::nullopt;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    Bytes out(static_cast<size_t>(size));
+    if (size > 0 && !in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size))) return std::nullopt;
+    return out;
+}
+
+bool writeFile(const std::string& path, const Bytes& bytes) {
+    const std::string tmp = path + ".part";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!out) return false;
+    }
+    std::error_code ec;
+    std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::replace, ec);
+    std::filesystem::rename(tmp, path, ec);
+    return !ec;
+}
+
+// A picture or video to attach: sealed (for the private forum, if any) into
+// the blob that goes into Storage. The page re-encoded pictures already.
+std::string mediaSeal(Session& s, const json& req) {
+    const std::string forumId = req.value("forum", kPublicForum);
+    std::optional<forums::Forum> pf;
+    if (forumId != kPublicForum) {
+        std::lock_guard<std::mutex> guard(s.lock);
+        pf = forumFor(s, forumId);
+        if (!pf) return fail("You are not in that private forum.", 404);
+    }
+    const std::string mime = req.value("mime", "");
+    if (!media::allowedMime(mime)) return fail("Forumer sends JPEG and PNG pictures and MP4 and WebM videos.");
+    auto bytes = readFile(req.value("inPath", ""), media::maxBytesFor(mime));
+    if (!bytes) return fail(media::isVideo(mime) ? "Videos are at most 25 MB." : "Pictures are at most 5 MB.");
+    if (media::sniff(*bytes) != mime) return fail("That file isn't what it says it is.");
+    auto sealed = media::seal(*bytes, mime, pf ? &pf->key : nullptr);
+    if (!sealed) return fail("That file can't be sent.");
+    if (!writeFile(req.value("outPath", ""), sealed->blob)) return fail("Could not write the sealed file.", 500);
+    return succeed(json{{"mime", mime}, {"size", sealed->size}, {"sha256", sealed->sha256},
+                        {"blobSize", sealed->blob.size()}});
+}
+
+// A blob fetched from Storage for picture `index` of a post: opened and
+// checked against the hash its author signed. Writes the picture or video.
+std::string mediaOpen(Session& s, const json& req) {
+    if (!req.contains("post")) return fail("A Forumer field is missing.");
+    auto p = postFrom(req["post"]);
+    if (!p) return fail("That message is not a Forumer post.");
+    const size_t index = req.value("index", static_cast<size_t>(0));
+    if (index >= p->content.media.size()) return fail("That post has no such attachment.");
+    const post::MediaRef& ref = p->content.media[index];
+    if (!media::usable(ref)) return fail("Forumer can't show that attachment.");
+    std::optional<forums::Forum> pf;
+    if (p->content.forum != kPublicForum) {
+        std::lock_guard<std::mutex> guard(s.lock);
+        pf = forumFor(s, p->content.forum);
+        if (!pf) return fail("You are not in that private forum.", 404);
+    }
+    auto blob = readFile(req.value("inPath", ""), static_cast<size_t>(ref.size) + media::kBlobOverhead);
+    if (!blob) return fail("The fetched file isn't the one the post names.");
+    auto opened = media::open(*blob, ref, pf ? &pf->key : nullptr);
+    if (!opened) return fail("The fetched file isn't the one the post names.");
+    if (!writeFile(req.value("outPath", ""), *opened)) return fail("Could not write the picture.", 500);
+    return succeed(json{{"mime", ref.mime}, {"size", opened->size()}});
+}
+
+// "I hold this": our storage node's id and addresses, for whoever asked.
+std::string mediaHere(const json& req) {
+    sync::MediaHint hint;
+    hint.cid = req.value("cid", "");
+    hint.peer = req.value("peer", "");
+    if (!media::cidShape(hint.cid) || hint.peer.empty() || hint.peer.size() > 128) return fail("That is not a holder.");
+    if (req.contains("addrs") && req["addrs"].is_array()) {
+        for (const auto& a : req["addrs"]) {
+            if (hint.addrs.size() >= sync::kMaxHintAddrs) break;
+            if (a.is_string() && !a.get<std::string>().empty() && a.get<std::string>().size() < 256) hint.addrs.push_back(a.get<std::string>());
+        }
+    }
+    if (hint.addrs.empty()) return fail("A holder needs an address.");
+    return succeed(json{{"wireBase64", b64(sync::encodeMediaHere(hint))}});
+}
+
 std::string mediaAsk(const json& req) {
     const std::string cid = req.value("cid", "");
     if (!media::cidShape(cid)) return fail("That is not a Storage CID.");
@@ -560,6 +694,9 @@ std::optional<std::string> sessionCall(const std::string& op, const json& constR
     if (name == "restore") return restore(s, req);
     if (name == "changePassword") return changePassword(s, req);
     if (name == "sign") return sign(s, req);
+    // Files of up to 25 MB: the lock only while looking up the forum's key.
+    if (name == "mediaSeal") return mediaSeal(s, req);
+    if (name == "mediaOpen") return mediaOpen(s, req);
     std::lock_guard<std::mutex> guard(s.lock);
     if (name == "open") return open(s, req);
     if (name == "accounts") return succeed(accountsJson(s));
@@ -581,6 +718,7 @@ std::optional<std::string> sessionCall(const std::string& op, const json& constR
     if (name == "forumOpen") return forumOpen(s, req);
     if (name == "previewOpen") return previewOpen(s, req);
     if (name == "mediaAsk") return mediaAsk(req);
+    if (name == "mediaHere") return mediaHere(req);
     return fail("The Forumer engine does not know that request.");
 }
 

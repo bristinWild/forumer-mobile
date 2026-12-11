@@ -29,4 +29,8 @@ std::optional<forumer::post::Post> postFrom(const nlohmann::json& doc);
 /// isn't one of them.
 std::optional<std::string> sessionCall(const std::string& op, const nlohmann::json& req);
 
+/// The phone's Logos Storage node (storage.cpp). nullopt when `op` isn't
+/// one of its calls.
+std::optional<std::string> storageCall(const std::string& op, const nlohmann::json& req);
+
 }  // namespace forumer_bridge::detail

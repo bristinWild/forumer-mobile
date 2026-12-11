@@ -426,7 +426,8 @@ std::string decode(const json& req) {
         return succeed(json{{"type", "mask"}, {"cid", decoded.message->media.cid}});
     }
     if (decoded.message->type == sync::MessageType::MediaHere) {
-        return succeed(json{{"type", "mhere"}, {"cid", decoded.message->media.cid}});
+        const sync::MediaHint& hint = decoded.message->media;
+        return succeed(json{{"type", "mhere"}, {"cid", hint.cid}, {"peer", hint.peer}, {"addrs", hint.addrs}});
     }
     if (decoded.message->type != sync::MessageType::Digest && decoded.message->type != sync::MessageType::Range) {
         return fail("That message is not a Forumer post.");
@@ -535,6 +536,7 @@ std::string dispatch(const json& req) {
     if (op == "withinLimit") return limit(req);
     if (op == "historyStart") return historyStart(req);
     if (auto handled = sessionCall(op, req)) return *handled;
+    if (auto handled = storageCall(op, req)) return *handled;
     return fail("The Forumer engine does not know that request.");
 }
 
