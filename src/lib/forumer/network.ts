@@ -266,6 +266,11 @@ async function boot(): Promise<LightNode> {
     store: { peers: storePeers() },
     networkConfig: NETWORK,
     discovery: { dns: false, peerExchange: false, peerCache: false },
+    // A phone's connections die quietly (Wi-Fi and mobile NAT drop idle TCP,
+    // Delivery 0.4 nodes cycle connections), and js-waku keeps using a dead one
+    // until it is closed. Ping often enough to keep NAT mappings open, keep all
+    // six store nodes instead of js-waku's default three, and redial soon.
+    connectionManager: { pingKeepAlive: 25, maxBootstrapPeers: STORE_PEERS.length, failedDialCooldown: 15, dialCooldown: 5 },
     // js-waku's default node only speaks WebSocket. logos.dev store nodes are TCP.
     // pureJsCrypto avoids OpenSSL X25519, which nodejs-mobile reports as "no crypto".
     libp2p: { transports: [tcp()], connectionEncrypters: [noise({ crypto: pureJsCrypto })] },
@@ -278,7 +283,65 @@ async function boot(): Promise<LightNode> {
     });
   }
   await waitForRemotePeer(node, [Protocols.Store], DIAL_TIMEOUT_MS);
+  startHealthChecks(node);
   return node;
+}
+
+// ── Keeping the connections alive ───────────────────────────────────────────
+//
+// js-waku's own ping doesn't close a connection whose ping fails, so a dead
+// connection could stay "connected" while every send and store query on it
+// failed - until the app was restarted. Every 30 s (and right after a failed
+// send) each connected peer is pinged; one that doesn't answer is hung up, and
+// store nodes we're not connected to are dialed again.
+
+const HEALTH_EVERY_MS = 30_000;
+const PING_TIMEOUT_MS = 8_000;
+let checking = false;
+let lastCheckMs = 0;
+
+type Pingable = { services?: { ping?: { ping(peer: unknown, options?: { signal?: AbortSignal }): Promise<number> } } };
+
+async function checkConnections(waku: LightNode) {
+  if (checking) return;
+  checking = true;
+  lastCheckMs = Date.now();
+  try {
+    const ping = (waku.libp2p as unknown as Pingable).services?.ping;
+    const peers = await waku.getConnectedPeers();
+    if (ping) {
+      await Promise.all(
+        peers.map(async (peer) => {
+          try {
+            await ping.ping(peer.id, { signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
+          } catch {
+            console.warn("forumer peer stopped answering, reconnecting", peer.id.toString().slice(-8));
+            await waku.hangUp(peer.id).catch(() => false);
+          }
+        }),
+      );
+    }
+    const connected = new Set((await waku.getConnectedPeers()).map((peer) => peer.id.toString()));
+    for (const addr of storePeers()) {
+      const id = addr.split("/p2p/")[1];
+      if (id && !connected.has(id)) void waku.dial(addr).catch(() => undefined);
+    }
+  } catch (error) {
+    console.warn("forumer connection check", error instanceof Error ? error.message : "");
+  } finally {
+    checking = false;
+  }
+}
+
+function startHealthChecks(waku: LightNode) {
+  const timer = setInterval(() => void checkConnections(waku), HEALTH_EVERY_MS);
+  timer.unref?.();
+}
+
+/** Something just failed on the network: check the connections now (at most every 10 s). */
+function suspectConnections() {
+  if (Date.now() - lastCheckMs < 10_000 || !booting) return;
+  void booting.then((waku) => checkConnections(waku)).catch(() => undefined);
 }
 
 function node(): Promise<LightNode> {
@@ -717,6 +780,7 @@ async function queryStore(waku: LightNode, forum: Forum) {
         }
       } catch (error) {
         lastError = error instanceof Error ? error.message : "The store query failed.";
+        suspectConnections();
       }
     }
     forum.archive = {
@@ -1017,6 +1081,7 @@ async function trySend(entry: Pending): Promise<boolean> {
   } catch {
     // fall through to backoff
   }
+  suspectConnections();
   entry.tries += 1;
   entry.nextMs = Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (entry.tries - 1));
   return false;
