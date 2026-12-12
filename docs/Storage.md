@@ -21,7 +21,7 @@ native/storage/build-libstorage.sh     # build-apk.sh runs it when the library i
 
 - Clones the fork at a pinned commit into `~/.cache/forumer-storage`, fetches
   its dependencies with Nimble, applies `native/storage/patches/`, and builds
-  with the NDK's clang for API 26, aligned for 16 KB pages.
+  with the NDK's clang for API 28 (Android 9, the app's minimum), aligned for 16 KB pages.
 - Needs Nim 2.2.14 or a later 2.2.x; builds it from source when it's missing.
 - Writes `native/storage/lib/arm64-v8a/libstorage.so` (not committed) and
   `native/storage/PROVENANCE`.

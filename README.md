@@ -13,7 +13,7 @@ The Android app was started by Nenad ([@_uNexpectedR](https://x.com/_uNexpectedR
 
 **As an APK.** Download `Forumer-<version>-android-arm64.apk` from [Releases](https://github.com/bristinWild/forumer-mobile/releases) and open it on the phone. Check the APK's signing certificate against the SHA-256 fingerprint in the release notes before you install it.
 
-Every build is signed with the same key, so you can install updates over the old version from either source without losing your data. You need Android 8.0 or newer on a 64-bit ARM phone.
+Every build is signed with the same key, so you can install updates over the old version from either source without losing your data. You need Android 9 or newer on a 64-bit ARM phone.
 
 ## What it does
 

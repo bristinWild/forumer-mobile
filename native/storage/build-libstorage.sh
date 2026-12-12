@@ -28,7 +28,7 @@ NIM_TAG=v2.2.14
 CACHE=${CACHE:-$HOME/.cache/forumer-storage}
 SRC=$CACHE/logos-storage-nim
 OUT=$HERE/lib/arm64-v8a
-API=26
+API=28   # aligned_alloc, getrandom and getentropy arrived in API 28 (Android 9)
 
 say() { printf '\n== %s\n' "$*"; }
 
