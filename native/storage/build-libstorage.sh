@@ -102,6 +102,9 @@ for p in "$HERE"/patches/libp2p/*.patch; do
 done
 
 # ── Build ────────────────────────────────────────────────────────────────────
+# --debugger:off: the project's config.nims turns on native debug info when
+# the target isn't macOS, and Nim running on a Mac then runs dsymutil on the
+# result, which can't read an Android library. We strip debug info anyway.
 say "Building libstorage.so for arm64 (5 to 15 minutes)"
 BUILD=$SRC/build/android/arm64-v8a
 mkdir -p "$BUILD"
@@ -116,6 +119,7 @@ mkdir -p "$BUILD"
   --passL:-Wl,-soname,libstorage.so \
   -d:ffiGenBindings -d:targetLang=c -d:ffiOutputDir=generated -d:ffiSrcPath=../libstorage.nim \
   -d:disableMarchNative -d:disable_libbacktrace --hints:off \
+  --debugger:off \
   library/libstorage.nim)
 
 mkdir -p "$OUT"
