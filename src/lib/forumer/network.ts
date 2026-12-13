@@ -109,6 +109,10 @@ type Forum = {
   started: Promise<void> | null;
   timers: ReturnType<typeof setInterval>[];
   unsubscribe: (() => Promise<void>) | null;
+  // Live posts: when the filter subscription was (re)made, and when anything
+  // last came through it.
+  liveSinceMs: number;
+  lastLiveMs: number;
 };
 
 const forums = new Map<string, Forum>();
@@ -141,6 +145,8 @@ function newForum(id: string, topic: string): Forum {
     started: null,
     timers: [],
     unsubscribe: null,
+    liveSinceMs: 0,
+    lastLiveMs: 0,
   };
 }
 
@@ -520,7 +526,104 @@ export function lastSendProblem(): string {
   return lastSendError;
 }
 
-async function publishBytes(waku: LightNode, forum: Forum, bytes: Uint8Array): Promise<boolean> {
+type Peer = Parameters<LightNode["hangUp"]>[0];
+type Encoder = ReturnType<typeof createEncoder>;
+type PushOutcome = { ok: boolean; timedOut: boolean; reasons: string[]; refused: Peer[] };
+// What js-waku's light push keeps inside: the service nodes it would use, and
+// the one-node send. Used directly so each node can answer on its own.
+type PushInternals = {
+  peerManager?: { getPeers(params: { protocol: string; pubsubTopic: string }): Promise<Peer[]> };
+  protocol?: {
+    send(encoder: Encoder, message: { payload: Uint8Array }, peer: Peer): Promise<{ success?: unknown; failure?: { error?: unknown } | null }>;
+  };
+};
+
+// js-waku's lightPush.send asks every node it picked and waits for all of
+// them (Promise.all), so one dead connection held a send until our timeout,
+// and a post a node had already taken was counted as failed and sent again
+// minutes later. Here each node is asked on its own, and the first one that
+// takes the post settles the send.
+//
+// Which nodes: js-waku's peer manager locks onto the same two and keeps them
+// until a connection drops, and a node "takes" a post even when it relays it
+// to nobody (light push v3 reports a relay count that js-waku drops). Two such
+// nodes swallowed every post of a session until the app was restarted. So the
+// phone picks from every connected node that speaks light push, starting at a
+// different one each time: posts go to up to 4, digests and the like to 2.
+const LIGHT_PUSH_CODECS = ["/vac/waku/lightpush/3.0.0", "/vac/waku/lightpush/2.0.0-beta1"];
+let pushTurn = 0;
+async function pushPeers(waku: LightNode, count: number): Promise<Peer[]> {
+  const connected = await waku.getConnectedPeers();
+  const able = connected.filter((peer) => (peer.protocols ?? []).some((codec) => LIGHT_PUSH_CODECS.includes(codec)));
+  if (able.length === 0) return [];
+  const start = pushTurn++ % able.length;
+  const ordered = able.slice(start).concat(able.slice(0, start));
+  return ordered.slice(0, count).map((peer) => peer.id as unknown as Peer);
+}
+
+async function pushToEach(waku: LightNode, encoder: Encoder, bytes: Uint8Array, wide: boolean): Promise<PushOutcome> {
+  const message = { payload: bytes };
+  const push = waku.lightPush as unknown as PushInternals;
+  if (!push.peerManager?.getPeers || !push.protocol?.send) {
+    // Another js-waku version: its own send, as before.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), SEND_TIMEOUT_MS);
+    });
+    try {
+      const result = await Promise.race([waku.lightPush!.send(encoder, message), timeout]);
+      if (!result) return { ok: false, timedOut: true, reasons: [], refused: [] };
+      return {
+        ok: result.successes.length > 0,
+        timedOut: false,
+        reasons: result.failures.map((failure) => String(failure.error)),
+        refused: result.failures.map((failure) => failure.peerId).filter((peer): peer is NonNullable<typeof peer> => !!peer),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  let peers = await pushPeers(waku, wide ? 4 : 2).catch(() => [] as Peer[]);
+  if (peers.length === 0) peers = await push.peerManager.getPeers({ protocol: Protocols.LightPush, pubsubTopic: encoder.pubsubTopic });
+  if (peers.length === 0) return { ok: false, timedOut: false, reasons: ["no logos.dev peer offers light push right now"], refused: [] };
+  const send = push.protocol.send.bind(push.protocol);
+  return new Promise<PushOutcome>((resolve) => {
+    const reasons: string[] = [];
+    const refused: Peer[] = [];
+    let left = peers.length;
+    let settled = false;
+    const finish = (outcome: PushOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => finish({ ok: false, timedOut: true, reasons, refused }), SEND_TIMEOUT_MS);
+    for (const peer of peers) {
+      send(encoder, message, peer)
+        .then(
+          (result) => {
+            if (result && result.success) finish({ ok: true, timedOut: false, reasons, refused });
+            else {
+              reasons.push(String(result?.failure?.error ?? "refused"));
+              refused.push(peer);
+            }
+          },
+          (error: unknown) => {
+            reasons.push(error instanceof Error ? error.message : "the send failed");
+            refused.push(peer);
+          },
+        )
+        .finally(() => {
+          left -= 1;
+          if (left === 0) finish({ ok: false, timedOut: false, reasons, refused });
+        });
+    }
+  });
+}
+
+/** `wide`: a post (or a post sent again), which goes to more nodes than housekeeping does. */
+async function publishBytes(waku: LightNode, forum: Forum, bytes: Uint8Array, wide = false): Promise<boolean> {
   if (!waku.lightPush) return false;
   try {
     await waitForRemotePeer(waku, [Protocols.LightPush], 4_000);
@@ -529,34 +632,22 @@ async function publishBytes(waku: LightNode, forum: Forum, bytes: Uint8Array): P
     return false;
   }
   const encoder = createEncoder({ contentTopic: forum.topic, routingInfo: routing(forum), ephemeral: false });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), SEND_TIMEOUT_MS);
-  });
-  try {
-    const result = await Promise.race([waku.lightPush.send(encoder, { payload: bytes }), timeout]);
-    if (!result) {
-      lastSendError = `no answer from logos.dev within ${SEND_TIMEOUT_MS / 1000} s`;
-      suspectConnections();
-      return false;
-    }
-    if (result.successes.length > 0) {
-      lastSendError = "";
-      return true;
-    }
-    // A node that refused or failed is hung up, so the next try goes to
-    // another one and this one is dialed fresh.
-    const reasons = new Set<string>();
-    for (const failure of result.failures) {
-      reasons.add(String(failure.error));
-      if (failure.peerId) void waku.hangUp(failure.peerId).catch(() => false);
-    }
-    lastSendError = [...reasons].join(", ") || "logos.dev did not take it";
-    console.warn("forumer send refused:", lastSendError);
-    return false;
-  } finally {
-    clearTimeout(timer);
+  const outcome = await pushToEach(waku, encoder, bytes, wide);
+  if (outcome.ok) {
+    lastSendError = "";
+    return true;
   }
+  // A node that refused or failed is hung up, so the next try goes to
+  // another one and this one is dialed fresh.
+  for (const peer of outcome.refused) void waku.hangUp(peer).catch(() => false);
+  if (outcome.timedOut) {
+    lastSendError = `no answer from logos.dev within ${SEND_TIMEOUT_MS / 1000} s`;
+    suspectConnections();
+  } else {
+    lastSendError = [...new Set(outcome.reasons)].join(", ") || "logos.dev did not take it";
+    console.warn("forumer send refused:", lastSendError);
+  }
+  return false;
 }
 
 async function resend(waku: LightNode, forum: Forum, post: ForumerPost) {
@@ -565,7 +656,7 @@ async function resend(waku: LightNode, forum: Forum, post: ForumerPost) {
   const seen = forum.seenOnWire.get(post.id) ?? 0;
   if (Date.now() - seen < 30_000) return;
   forum.seenOnWire.set(post.id, Date.now());
-  if (await publishBytes(waku, forum, wire).catch(() => false)) delivered(post.id);
+  if (await publishBytes(waku, forum, wire, true).catch(() => false)) delivered(post.id);
 }
 
 async function sendDigest(waku: LightNode, forum: Forum) {
@@ -594,8 +685,13 @@ async function sendRange(waku: LightNode, forum: Forum) {
 
 function answerDigest(waku: LightNode, forum: Forum, digest: DigestMessage, ranged: boolean) {
   const now = Date.now();
-  // A peer that lists one of our pending posts has it: it was sent.
-  if (outbox.size > 0) for (const id of digest.have) if (outbox.has(id)) delivered(id);
+  // A peer that lists one of our pending or just-sent posts has it: it got
+  // through. Digests list short ids (the first 16 characters, forumer_core
+  // sync.h), so match on those; comparing full ids never matched.
+  if (outbox.size > 0 || unconfirmed.size > 0) {
+    const listed = new Set(digest.have);
+    for (const id of [...outbox.keys(), ...unconfirmed.keys()]) if (listed.has(id.slice(0, 16))) confirmed(id);
+  }
   const since = ranged ? digest.since : Math.max(digest.since, now - LIVE_WINDOW_MS);
   const until = ranged ? digest.until : 0;
   const asked = { ...digest, since, until };
@@ -925,19 +1021,55 @@ async function queryStore(waku: LightNode, forum: Forum) {
 }
 
 async function listen(waku: LightNode, forum: Forum) {
-  if (!waku.filter) return;
+  if (!waku.filter || forum.unsubscribe) return;
   const decoder = createDecoder(forum.topic, routing(forum));
-  try {
-    await waitForRemotePeer(waku, [Protocols.Filter], 4_000);
-  } catch {
-    return;
-  }
-  await waku.filter.subscribe(decoder, (message) => {
-    if (message.payload && forums.get(forum.id) === forum) acceptWire(forum, message.payload, true);
-  });
+  // Subscribe even when no filter node has answered yet: js-waku keeps the
+  // topic, subscribes as soon as one connects, and moves to another when one
+  // drops. (Giving up here after 4 s left the phone without live posts for the
+  // whole session: replies only turned up with a later store query.)
+  await waitForRemotePeer(waku, [Protocols.Filter], 4_000).catch(() => undefined);
+  forum.liveSinceMs = Date.now();
   forum.unsubscribe = async () => {
     await waku.filter?.unsubscribe(decoder).catch(() => undefined);
   };
+  const subscribed = await waku.filter
+    .subscribe(decoder, (message) => {
+      if (forums.get(forum.id) !== forum) return;
+      forum.lastLiveMs = Date.now();
+      noteContact();
+      if (message.payload) acceptWire(forum, message.payload, true);
+    })
+    .catch((error: unknown) => {
+      console.warn("forumer filter subscribe", error instanceof Error ? error.message : "");
+      return false;
+    });
+  if (!subscribed) console.warn("forumer filter: no node took the subscription yet, js-waku keeps trying");
+}
+
+// While the subscription works, the phone's own digest (sent at least every
+// minute) comes back through it, and so does everyone else's. Nothing at all
+// for a few minutes means a service node dropped the subscription without
+// js-waku noticing (its keep-alive allows three missed minutes per node, and a
+// phone's connections die quietly): subscribe afresh, on fresh connections.
+const LIVE_SILENCE_MS = 3 * 60_000;
+let relistening = false;
+async function keepListening(waku: LightNode, forum: Forum) {
+  if (relistening || !waku.filter) return;
+  const quietSince = Math.max(forum.lastLiveMs, forum.liveSinceMs);
+  if (forum.unsubscribe && Date.now() - quietSince < LIVE_SILENCE_MS) return;
+  relistening = true;
+  try {
+    console.warn("forumer filter quiet, subscribing afresh:", forum.id);
+    const unsubscribe = forum.unsubscribe;
+    forum.unsubscribe = null;
+    await unsubscribe?.();
+    suspectConnections();
+    await listen(waku, forum);
+  } catch (error) {
+    console.warn("forumer filter renew", error instanceof Error ? error.message : "");
+  } finally {
+    relistening = false;
+  }
 }
 
 function forumWork(waku: LightNode, forum: Forum): Promise<void> {
@@ -963,6 +1095,7 @@ function forumWork(waku: LightNode, forum: Forum): Promise<void> {
       void sendDigest(waku, forum).catch(() => undefined);
     }, 8_000);
     const history = setInterval(() => {
+      void keepListening(waku, forum);
       void sendRange(waku, forum).catch(() => undefined);
       if (Date.now() - forum.lastDigestMs > 60_000) void sendDigest(waku, forum).catch(() => undefined);
       if (topicCount(forum) === 0) void queryStore(waku, forum).catch(() => undefined);
@@ -1188,6 +1321,40 @@ function delivered(id: string) {
   if (outbox.delete(id)) heldChanges += 1;
 }
 
+// A node taking a post doesn't mean it went anywhere (see pushToEach). After
+// it's taken, a post of ours is watched until another peer's digest lists it;
+// if none does in time, it goes out again through the next nodes. It doesn't
+// show as pending meanwhile: with nobody else online, nobody will list it.
+type Unconfirmed = { forum: string; tries: number; nextMs: number };
+const unconfirmed = new Map<string, Unconfirmed>();
+const CONFIRM_AFTER_MS = 40_000;
+const CONFIRM_TRIES = 4;
+function watchDelivery(forumId: string, id: string) {
+  unconfirmed.set(id, { forum: forumId, tries: 0, nextMs: Date.now() + CONFIRM_AFTER_MS });
+}
+/** Another peer's digest listed it: it really reached the network. */
+function confirmed(id: string) {
+  unconfirmed.delete(id);
+  delivered(id);
+}
+function runUnconfirmed(now: number) {
+  for (const [id, entry] of unconfirmed) {
+    if (entry.nextMs > now) continue;
+    const forum = forums.get(entry.forum);
+    const wire = forum?.wires.get(id);
+    if (!forum || !wire || entry.tries >= CONFIRM_TRIES) {
+      unconfirmed.delete(id);
+      continue;
+    }
+    entry.tries += 1;
+    entry.nextMs = now + CONFIRM_AFTER_MS * 2 ** entry.tries;
+    forum.seenOnWire.set(id, now);
+    void node()
+      .then((waku) => publishBytes(waku, forum, wire, true))
+      .catch(() => false);
+  }
+}
+
 async function trySend(entry: Pending): Promise<boolean> {
   const forum = forums.get(entry.forum);
   if (!forum) {
@@ -1199,8 +1366,9 @@ async function trySend(entry: Pending): Promise<boolean> {
   entry.sending = true;
   try {
     const waku = await node();
-    if (await publishBytes(waku, forum, entry.bytes)) {
+    if (await publishBytes(waku, forum, entry.bytes, true)) {
       delivered(entry.post.id);
+      watchDelivery(forum.id, entry.post.id);
       forum.seenOnWire.set(entry.post.id, Date.now());
       noteContact();
       return true;
@@ -1221,6 +1389,7 @@ async function trySend(entry: Pending): Promise<boolean> {
 
 function runOutbox() {
   const now = Date.now();
+  runUnconfirmed(now);
   for (const entry of outbox.values()) {
     if (now - entry.firstMs > OUTBOX_GIVE_UP_MS) {
       outbox.delete(entry.post.id);

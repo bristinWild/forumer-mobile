@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.ValueCallback;
@@ -66,6 +67,10 @@ public class MainActivity extends ComponentActivity {
     // to attach). Only what the user picks reaches the page.
     private ValueCallback<Uri[]> pickerCallback;
     private ActivityResultLauncher<Intent> picker;
+    private boolean backWired;
+    // Page reloads after its renderer died, to stop a crash loop.
+    private int rendererRestarts;
+    private long rendererRestartsSinceMs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -203,6 +208,29 @@ public class MainActivity extends ComponentActivity {
                 }
 
 
+                // The page's renderer died: killed for memory (a big photo being
+                // shrunk, say) or crashed. Unless this answers true, Android
+                // closes the whole app with it. The account and the network
+                // live in Node, not in the page, so a fresh page picks up
+                // where this one was.
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    NodeService.note(new File(getFilesDir(), "nodejs-project"),
+                            "page renderer gone (" + (detail.didCrash() ? "crashed" : "killed for memory") + ")");
+                    dropPage(view);
+                    long now = System.currentTimeMillis();
+                    if (now - rendererRestartsSinceMs > 60_000) {
+                        rendererRestartsSinceMs = now;
+                        rendererRestarts = 0;
+                    }
+                    if (++rendererRestarts > 3) {
+                        showStatus("Forumer's page keeps closing on this phone. Close Forumer and open it again.");
+                    } else if (!isFinishing() && !isDestroyed()) {
+                        showPage(token);
+                    }
+                    return true;
+                }
+
                 @Override
                 public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                     if (request.isForMainFrame()) {
@@ -264,8 +292,23 @@ public class MainActivity extends ComponentActivity {
         return uris.isEmpty() ? null : uris.toArray(new Uri[0]);
     }
 
+    // A WebView whose renderer is gone can't be used again: take it out.
+    private void dropPage(WebView view) {
+        if (forumView == view) forumView = null;
+        if (pickerCallback != null) {
+            pickerCallback.onReceiveValue(null);
+            pickerCallback = null;
+        }
+        ViewGroup parent = (ViewGroup) view.getParent();
+        if (parent != null) parent.removeView(view);
+        view.destroy();
+    }
+
     private void wireBack(WebView web) {
         forumView = web;
+        // Once: a page made again after its renderer died reuses this callback.
+        if (backWired) return;
+        backWired = true;
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {

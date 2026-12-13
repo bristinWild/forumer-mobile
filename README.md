@@ -22,7 +22,7 @@ Every build is signed with the same key, so you can install updates over the old
 | **Accounts** | Forumer's own accounts. The vault is Argon2id and XChaCha20-Poly1305, and the 24-word recovery phrase is the same as on desktop, so one phrase restores the same account on a phone or in Basecamp. There's no server account and no email. |
 | **Personas** | Post as a persona, under an alias, or anonymously with a one-time key. Rotation can be *keep*, *manual* or *auto*. Nobody can link two personas to each other or to the account. |
 | **Forums** | The public forum with #domains you can follow. You can create private forums and join them from an invite link: everything in a private forum is sealed with its key, on the network and on the phone. |
-| **Media** | Image previews over Delivery. Full pictures and videos, and attaching them from the phone, through the phone's own Logos Storage node (see [docs/Storage.md](docs/Storage.md)). |
+| **Media** | Picture previews, which travel over Delivery with each post. Attaching and opening full pictures and videos is in Forumer on a desktop for now; the phone's Logos Storage node is built but not switched on in the app yet (see [docs/Storage.md](docs/Storage.md)). |
 | **Other** | Mute personas, copy and open Forumer links (`basecamp://intent/forumer.open?…`), copy post text, and retry posts the network hasn't taken yet. |
 
 ## How it works
@@ -53,7 +53,7 @@ Every build is signed with the same key, so you can install updates over the old
 - **WebView.** The WebView can't navigate away from the local page. A content security policy blocks outside resources, and post text is always rendered as plain text.
 - **Screens and clipboard.** The lock and recovery-phrase screens are kept out of screenshots and the recent-apps preview (`FLAG_SECURE`). Invite links are copied as sensitive, so Android 13+ doesn't preview them.
 - **Network input.** Everything from the network is checked before it's shown: signature, proof-of-work, timestamp, size, thread placement, and the flood limits of Forumer 0.3.0.
-- **Pictures and videos.** Attached pictures are drawn again on the phone, so no location or camera details leave it. Each file is sealed before it goes into Storage (with a key from the file itself, or the private forum's key) and checked against the hash its author signed when it's opened. Opened files are kept in the app's private storage and deleted when you lock. The phone's storage node has one peer id for the whole app: when it says it holds a picture, anyone listening can link that picture's posts to this device, as with a desktop's node.
+- **Pictures and videos (when switched on).** Attached pictures are drawn again on the phone, so no location or camera details leave it. Each file is sealed before it goes into Storage (with a key from the file itself, or the private forum's key) and checked against the hash its author signed when it's opened. Opened files are kept in the app's private storage and deleted when you lock. The phone's storage node has one peer id for the whole app: when it says it holds a picture, anyone listening can link that picture's posts to this device, as with a desktop's node.
 - **Permissions.** The app asks for network access only. Files reach it only through the system picker.
 
 ## Build
