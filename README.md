@@ -6,10 +6,14 @@ The Android app was started by Nenad ([@_uNexpectedR](https://x.com/_uNexpectedR
 
 ## Install
 
-**From Forumer's F-Droid repository.** In the F-Droid app, add this repository and install Forumer from it. You get updates through F-Droid as usual.
+**From Forumer's F-Droid repository.** On the phone, open this link, which adds the repository to the F-Droid app, then install Forumer from it. You get updates through F-Droid as usual.
+
+[fdroidrepos://apps.bristinborah.com/fdroid/repo?fingerprint=185a7ec50be5a77eee74e5af0da43f361069442b0f27f973d30eef5ed5b05237](fdroidrepos://apps.bristinborah.com/fdroid/repo?fingerprint=185a7ec50be5a77eee74e5af0da43f361069442b0f27f973d30eef5ed5b05237)
+
+Or add it by hand in F-Droid: Settings → Repositories → **+**.
 
 - URL: `https://apps.bristinborah.com/fdroid/repo`
-- Fingerprint: *published here with the first release*
+- Fingerprint: `185a7ec50be5a77eee74e5af0da43f361069442b0f27f973d30eef5ed5b05237`
 
 **As an APK.** Download `Forumer-<version>-android-arm64.apk` from [Releases](https://github.com/bristinWild/forumer-mobile/releases) and open it on the phone. Check the APK's signing certificate against the SHA-256 fingerprint in the release notes before you install it.
 

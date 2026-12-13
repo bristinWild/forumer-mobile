@@ -67,13 +67,18 @@ fdroid lint "$app_id" || true
 mkdir -p "$catalog/fdroid"
 rsync -a --delete repo/ "$catalog/fdroid/repo/"
 if [[ -d archive ]]; then rsync -a --delete archive/ "$catalog/fdroid/archive/"; fi
+# fdroid update's status reports name this machine's paths and tools: not for the website.
+rm -rf "$catalog/fdroid/repo/status" "$catalog/fdroid/archive/status"
 
 # The repo key's fingerprint, from the keystore fdroid init made.
 storepass="$(sed -n 's/^keystorepass: *//p' config.yml | head -1)"
 keyalias="$(sed -n 's/^repo_keyalias: *//p' config.yml | head -1)"
 keystore="$(sed -n 's/^keystore: *//p' config.yml | head -1)"
 fingerprint="$(keytool -list -v -keystore "$keystore" -storetype PKCS12 -storepass "$storepass" -alias "$keyalias" 2>/dev/null \
-  | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')"
+  | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f' || true)"
+if [[ -z "$fingerprint" ]]; then
+  echo "(Couldn't read the fingerprint with keytool: it is the 'Creating signed index with this key (SHA256)' line above, without spaces, in lower case.)"
+fi
 echo
 echo "Repo updated in $catalog/fdroid. Check it, then commit and push bristin-catalog."
 echo
