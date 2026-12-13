@@ -1,9 +1,10 @@
 # The settings of Forumer's own F-Droid repository, served at
 # https://apps.bristinborah.com/fdroid/repo next to the Basecamp catalog.
 #
-# publish.sh copies this to ~/forumer-fdroid/config.yml the first time and
-# `fdroid init` adds the keystore settings to it. That folder holds the repo's
-# signing key: keep it on your own machine, back it up, never commit it.
+# The first time, publish.sh runs `fdroid init` in ~/forumer-fdroid, which
+# writes config.yml with the keystore settings, and adds these lines to it.
+# That folder holds the repo's signing key: keep it on your own machine, back
+# it up, never commit it.
 
 repo_url: https://apps.bristinborah.com/fdroid/repo
 repo_name: Forumer

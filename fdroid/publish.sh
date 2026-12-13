@@ -30,11 +30,15 @@ mkdir -p "$work"
 chmod 700 "$work"
 cd "$work"
 
-# First run: the repo's settings, and its signing key (made by fdroid init).
-if [[ ! -f config.yml ]]; then
-  cp "$here/config.example.yml" config.yml
-  chmod 600 config.yml
+# First run: fdroid init makes the repo's signing key and config.yml (it
+# refuses to run where a config.yml exists), then Forumer's settings are
+# added to that file. A config.yml without a keystore is a first run that
+# stopped half way: start it again.
+if ! grep -q '^keystore:' config.yml 2>/dev/null; then
+  rm -f config.yml
   fdroid init --android-home "$ANDROID_HOME"
+  { echo; cat "$here/config.example.yml"; } >> config.yml
+  chmod 600 config.yml
   echo
   echo "Made the repo's signing key in $work. Back up that folder somewhere safe:"
   echo "without the key, updates to this repo can't be signed and users must re-add it."
@@ -43,17 +47,19 @@ fi
 
 # The app's listing comes from its own fastlane metadata, so the source repo
 # and the F-Droid listing never drift apart.
-mkdir -p repo/icons metadata config
+mkdir -p repo metadata config
 # A repo of its own declares the categories its apps use.
 printf 'Internet:\n  name: Internet\n' > config/categories.yml
-cp "$root/fastlane/metadata/android/en-US/images/icon.png" repo/icons/icon.png
+# The repo's icon (repo_icon in config.yml): fdroid update reads it from
+# here and puts it into repo/icons.
+cp "$root/fastlane/metadata/android/en-US/images/icon.png" icon.png
 cp "$here/metadata/$app_id.yml" "metadata/$app_id.yml"
 rm -rf "metadata/$app_id"
 mkdir -p "metadata/$app_id"
 cp -R "$root/fastlane/metadata/android/en-US" "metadata/$app_id/en-US"
 
 cp "$apk" repo/
-fdroid update --android-home "$ANDROID_HOME" --pretty
+fdroid update --pretty
 fdroid lint "$app_id" || true
 
 # Only the public part goes to the website: repo/ and archive/, never
@@ -62,7 +68,12 @@ mkdir -p "$catalog/fdroid"
 rsync -a --delete repo/ "$catalog/fdroid/repo/"
 if [[ -d archive ]]; then rsync -a --delete archive/ "$catalog/fdroid/archive/"; fi
 
-fingerprint="$(keytool -printcert -jarfile repo/entry.jar 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+# The repo key's fingerprint, from the keystore fdroid init made.
+storepass="$(sed -n 's/^keystorepass: *//p' config.yml | head -1)"
+keyalias="$(sed -n 's/^repo_keyalias: *//p' config.yml | head -1)"
+keystore="$(sed -n 's/^keystore: *//p' config.yml | head -1)"
+fingerprint="$(keytool -list -v -keystore "$keystore" -storetype PKCS12 -storepass "$storepass" -alias "$keyalias" 2>/dev/null \
+  | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')"
 echo
 echo "Repo updated in $catalog/fdroid. Check it, then commit and push bristin-catalog."
 echo
